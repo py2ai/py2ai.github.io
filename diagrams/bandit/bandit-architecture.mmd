@@ -1,0 +1,152 @@
+flowchart TD
+
+subgraph group_cli["Command Line"]
+  node_cli_main["main&#40;&#41;<br/>[main.py]"]
+  node_cli_baseline["bandit-baseline<br/>[baseline.py]"]
+end
+
+subgraph group_config["Configuration"]
+  node_bandit_config["BanditConfig<br/>[config.py]"]
+end
+
+subgraph group_ext["Extension Discovery"]
+  node_ext_manager["MANAGER"]
+end
+
+subgraph group_orch["Scan Orchestration"]
+  node_bandit_manager["BanditManager<br/>[manager.py]"]
+  node_discover_files["discover_files&#40;&#41;<br/>[manager.py]"]
+  node_run_tests["run_tests&#40;&#41;<br/>[manager.py]"]
+  node_parse_file["_parse_file&#40;&#41;<br/>[manager.py]"]
+  node_nosec_scan["nosec tokenizer scan<br/>[manager.py]"]
+  node_execute_ast_visitor["_execute_ast_visitor&#40;&#41;<br/>[manager.py]"]
+end
+
+subgraph group_ast["AST Walking"]
+  node_node_visitor["BanditNodeVisitor<br/>[node_visitor.py]"]
+  node_process["process&#40;&#41;<br/>[node_visitor.py]"]
+  node_generic_visit["generic_visit&#40;&#41;<br/>[node_visitor.py]"]
+  node_visit_call["visit_Call<br/>[node_visitor.py]"]
+  node_visit_import["visit_Import&#40;From&#41;<br/>[node_visitor.py]"]
+  node_file_tests["File-level checks<br/>[node_visitor.py]"]
+end
+
+subgraph group_rules["Rule Selection"]
+  node_test_set["BanditTestSet<br/>[test_set.py]"]
+  node_get_filter["_get_filter&#40;&#41;<br/>[test_set.py]"]
+  node_load_builtins["_load_builtins&#40;&#41;<br/>[test_set.py]"]
+  node_load_tests["_load_tests&#40;&#41;<br/>[test_set.py]"]
+  node_get_tests["get_tests&#40;checktype&#41;<br/>[test_set.py]"]
+end
+
+subgraph group_exec["Check Execution"]
+  node_tester["BanditTester<br/>[tester.py]"]
+  node_tester_run["run_tests&#40;&#41;<br/>[tester.py]"]
+  node_nosec_skip["nosec skip logic<br/>[tester.py]"]
+  node_context["Context<br/>[context.py]"]
+  node_shell_injection["B602-B607 shell checks<br/>[injection_shell.py]"]
+  node_hardcoded_password["B105-B107 passwords"]
+  node_assert_used["B101 assert_used<br/>[asserts.py]"]
+  node_yaml_load["B506 yaml_load<br/>[yaml_load.py]"]
+  node_blacklist_calls["calls.py B3xx<br/>[calls.py]"]
+  node_blacklist_imports["imports.py B4xx<br/>[imports.py]"]
+end
+
+subgraph group_out["Results &amp; Reporting"]
+  node_issue["Issue + Cwe<br/>[issue.py]"]
+  node_metrics["Metrics<br/>[metrics.py]"]
+  node_formatters["Formatters &#40;9&#41;<br/>[json.py]"]
+end
+
+node_cli_main -->|"BanditConfig&#40;args.config&#41;"| node_bandit_config
+node_cli_main -->|"imports MANAGER"| node_ext_manager
+node_cli_main -->|"console_scripts sibling"| node_cli_baseline
+node_cli_main -->|"constructs"| node_bandit_manager
+node_cli_main -->|"formatter = extension"| node_formatters
+node_bandit_config -->|"get_option&#40;_takes_config&#41;"| node_load_tests
+node_ext_manager -->|"plugins / blacklist"| node_test_set
+node_bandit_manager -->|"BanditTestSet&#40;config, profile&#41;"| node_test_set
+node_bandit_manager -->|"targets"| node_discover_files
+node_discover_files -->|"files_list"| node_run_tests
+node_run_tests -->|"per file"| node_parse_file
+node_parse_file -->|"COMMENT tokens"| node_nosec_scan
+node_nosec_scan -->|"nosec_lines dict"| node_nosec_skip
+node_parse_file -->|"data + nosec_lines"| node_execute_ast_visitor
+node_parse_file -->|"count_issues&#40;&#91;score&#93;&#41;"| node_metrics
+node_run_tests -->|"aggregate&#40;&#41;"| node_metrics
+node_execute_ast_visitor -->|"BanditNodeVisitor&#40;...&#41;"| node_node_visitor
+node_node_visitor -->|"process&#40;data&#41;"| node_process
+node_process -->|"ast.parse then walk"| node_generic_visit
+node_process -->|"run_tests&#40;ctx, 'File'&#41;"| node_file_tests
+node_generic_visit -->|"dispatch visit_Call"| node_visit_call
+node_generic_visit -->|"dispatch visit_Import*"| node_visit_import
+node_visit_call -->|"run_tests&#40;ctx, 'Call'&#41;"| node_tester
+node_visit_import -->|"run_tests&#40;ctx, 'ImportFrom'&#41;"| node_tester
+node_file_tests -->|"run_tests&#40;ctx, 'File'&#41;"| node_tester
+node_tester -->|"one call per node"| node_tester_run
+node_tester_run -->|"lookup checktype"| node_get_tests
+node_tester_run -->|"Context&#40;temp_context&#41;"| node_context
+node_tester_run -->|"skip or record"| node_nosec_skip
+node_test_set -->|"profile include/exclude"| node_get_filter
+node_get_filter -->|"plugins_by_id + builtin"| node_ext_manager
+node_test_set -->|"blacklist dressing"| node_load_builtins
+node_load_builtins -->|"B3xx entries"| node_blacklist_calls
+node_load_builtins -->|"B4xx entries"| node_blacklist_imports
+node_test_set -->|"node type -&gt; checks"| node_load_tests
+node_load_tests -->|"tests dict"| node_get_tests
+node_visit_call -->|"B602-B607"| node_shell_injection
+node_generic_visit -->|"Str/Call/FunctionDef"| node_hardcoded_password
+node_generic_visit -->|"Assert nodes"| node_assert_used
+node_visit_call -->|"yaml.load call"| node_yaml_load
+node_tester_run -->|"emits Issue"| node_issue
+node_issue -->|"results list"| node_formatters
+node_node_visitor -->|"score vectors"| node_metrics
+
+click node_cli_main "https://github.com/PyCQA/bandit/blob/main/bandit/cli/main.py"
+click node_cli_baseline "https://github.com/PyCQA/bandit/blob/main/bandit/cli/baseline.py"
+click node_bandit_config "https://github.com/PyCQA/bandit/blob/main/bandit/core/config.py"
+click node_ext_manager "https://github.com/PyCQA/bandit/blob/main/bandit/core/extension_loader.py"
+click node_bandit_manager "https://github.com/PyCQA/bandit/blob/main/bandit/core/manager.py"
+click node_discover_files "https://github.com/PyCQA/bandit/blob/main/bandit/core/manager.py"
+click node_run_tests "https://github.com/PyCQA/bandit/blob/main/bandit/core/manager.py"
+click node_parse_file "https://github.com/PyCQA/bandit/blob/main/bandit/core/manager.py"
+click node_nosec_scan "https://github.com/PyCQA/bandit/blob/main/bandit/core/manager.py"
+click node_execute_ast_visitor "https://github.com/PyCQA/bandit/blob/main/bandit/core/manager.py"
+click node_node_visitor "https://github.com/PyCQA/bandit/blob/main/bandit/core/node_visitor.py"
+click node_process "https://github.com/PyCQA/bandit/blob/main/bandit/core/node_visitor.py"
+click node_generic_visit "https://github.com/PyCQA/bandit/blob/main/bandit/core/node_visitor.py"
+click node_visit_call "https://github.com/PyCQA/bandit/blob/main/bandit/core/node_visitor.py"
+click node_visit_import "https://github.com/PyCQA/bandit/blob/main/bandit/core/node_visitor.py"
+click node_file_tests "https://github.com/PyCQA/bandit/blob/main/bandit/core/node_visitor.py"
+click node_test_set "https://github.com/PyCQA/bandit/blob/main/bandit/core/test_set.py"
+click node_get_filter "https://github.com/PyCQA/bandit/blob/main/bandit/core/test_set.py"
+click node_load_builtins "https://github.com/PyCQA/bandit/blob/main/bandit/core/test_set.py"
+click node_load_tests "https://github.com/PyCQA/bandit/blob/main/bandit/core/test_set.py"
+click node_get_tests "https://github.com/PyCQA/bandit/blob/main/bandit/core/test_set.py"
+click node_tester "https://github.com/PyCQA/bandit/blob/main/bandit/core/tester.py"
+click node_tester_run "https://github.com/PyCQA/bandit/blob/main/bandit/core/tester.py"
+click node_nosec_skip "https://github.com/PyCQA/bandit/blob/main/bandit/core/tester.py"
+click node_context "https://github.com/PyCQA/bandit/blob/main/bandit/core/context.py"
+click node_shell_injection "https://github.com/PyCQA/bandit/blob/main/bandit/plugins/injection_shell.py"
+click node_hardcoded_password "https://github.com/PyCQA/bandit/blob/main/bandit/plugins/general_hardcoded_password.py"
+click node_assert_used "https://github.com/PyCQA/bandit/blob/main/bandit/plugins/asserts.py"
+click node_yaml_load "https://github.com/PyCQA/bandit/blob/main/bandit/plugins/yaml_load.py"
+click node_blacklist_calls "https://github.com/PyCQA/bandit/blob/main/bandit/blacklists/calls.py"
+click node_blacklist_imports "https://github.com/PyCQA/bandit/blob/main/bandit/blacklists/imports.py"
+click node_issue "https://github.com/PyCQA/bandit/blob/main/bandit/core/issue.py"
+click node_metrics "https://github.com/PyCQA/bandit/blob/main/bandit/core/metrics.py"
+click node_formatters "https://github.com/PyCQA/bandit/blob/main/bandit/formatters/json.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cli_main,node_cli_baseline,node_tester,node_tester_run,node_nosec_skip,node_context,node_shell_injection,node_hardcoded_password,node_assert_used,node_yaml_load,node_blacklist_calls,node_blacklist_imports toneBlue
+class node_bandit_config,node_issue,node_metrics,node_formatters toneAmber
+class node_ext_manager toneMint
+class node_bandit_manager,node_discover_files,node_run_tests,node_parse_file,node_nosec_scan,node_execute_ast_visitor toneRose
+class node_node_visitor,node_process,node_generic_visit,node_visit_call,node_visit_import,node_file_tests toneIndigo
+class node_test_set,node_get_filter,node_load_builtins,node_load_tests,node_get_tests toneTeal
