@@ -1,0 +1,155 @@
+flowchart TD
+
+subgraph group_g_cli["CLI entry"]
+  node_main{{"__main__:run_with_catch<br/>[__main__.py]"}}
+  node_cli_run{{"cli_run<br/>[__init__.py]"}}
+  node_build_parser["build_parser<br/>[__init__.py]"]
+  node_session["Session<br/>[session.py]"]
+end
+
+subgraph group_g_config["Config sources"]
+  node_options["VirtualEnvConfigParser<br/>[parser.py]"]
+  node_ini["IniConfig<br/>[ini.py]"]
+end
+
+subgraph group_g_disc["Interpreter discovery"]
+  node_discover["Builtin discovery<br/>[builtin.py]"]
+  node_py_info_shim["py_info re-export<br/>[py_info.py]"]
+end
+
+subgraph group_g_plugin["Plugin selectors"]
+  node_comp_base["ComponentBuilder<br/>[base.py]"]
+  node_creator_sel["CreatorSelector<br/>[creators.py]"]
+  node_seeder_sel["SeederSelector<br/>[seeders.py]"]
+  node_activator_sel["ActivationSelector<br/>[activators.py]"]
+end
+
+subgraph group_g_create["Creators"]
+  node_creator["Creator<br/>[creator.py]"]
+  node_describe["Describe<br/>[describe.py]"]
+  node_via_api["ViaGlobalRefApi<br/>[api.py]"]
+  node_venv["Venv<br/>[venv.py]"]
+  node_cpython3["CPython3Posix / CPython3Windows<br/>[cpython3.py]"]
+end
+
+subgraph group_g_seed["Seeders and wheels"]
+  node_seeder["Seeder<br/>[seeder.py]"]
+  node_base_embed["BaseEmbed<br/>[base_embed.py]"]
+  node_from_app_data["FromAppData<br/>[via_app_data.py]"]
+  node_pip_invoke["PipInvoke<br/>[pip_invoke.py]"]
+  node_pip_copy["CopyPipInstall<br/>[copy.py]"]
+  node_pip_symlink["SymlinkPipInstall<br/>[symlink.py]"]
+  node_wheels_util["Wheel / Version<br/>[util.py]"]
+  node_acquire["acquire:get_wheel<br/>[acquire.py]"]
+  node_bundle["bundle:from_bundle<br/>[bundle.py]"]
+  node_embed[("embed wheels<br/>[__init__.py]")]
+  node_periodic["periodic_update<br/>[periodic_update.py]"]
+end
+
+subgraph group_g_cache["App-data cache"]
+  node_appdata_make{{"make_app_data<br/>[__init__.py]"}}
+  node_appdata_base["AppData ABC<br/>[base.py]"]
+  node_appdata_disk[("AppDataDiskFolder<br/>[via_disk_folder.py]")]
+end
+
+subgraph group_g_act["Activators"]
+  node_activator_base["Activator<br/>[activator.py]"]
+  node_via_template["ViaTemplateActivator<br/>[via_template.py]"]
+  node_batch["BatchActivator<br/>[__init__.py]"]
+end
+
+node_main -->|"run_with_catch -&gt; cli_run"| node_cli_run
+node_cli_run -->|"build parser and components"| node_build_parser
+node_build_parser -->|"staged parse_known_args"| node_options
+node_options -->|"defaults from virtualenv.ini"| node_ini
+node_build_parser -->|"get_discover -&gt; interpreter"| node_discover
+node_discover -.->|"PythonInfo via python_discovery"| node_py_info_shim
+node_discover -->|"py_info cache keyed by sha256"| node_appdata_disk
+node_build_parser -->|"creator options"| node_creator_sel
+node_build_parser -->|"seeder options"| node_seeder_sel
+node_build_parser -->|"activator options"| node_activator_sel
+node_comp_base -.->|"ComponentBuilder"| node_creator_sel
+node_comp_base -.->|"ComponentBuilder"| node_seeder_sel
+node_comp_base -.->|"ComponentBuilder"| node_activator_sel
+node_cli_run -->|"Session&#40;verbosity, app_data, ...&#41;"| node_session
+node_session -->|"_create: creator.run&#40;&#41;"| node_creator
+node_session -->|"_seed: seeder.run&#40;creator&#41;"| node_base_embed
+node_session -->|"_activate: generate scripts"| node_activator_base
+node_creator_sel -->|"entry point venv"| node_venv
+node_creator_sel -->|"entry points; builtin default"| node_cpython3
+node_venv -.->|"subclass"| node_via_api
+node_cpython3 -.->|"subclass"| node_via_api
+node_via_api -.->|"subclass"| node_creator
+node_venv -.->|"describe proxy"| node_describe
+node_cpython3 -.->|"VirtualenvBuiltin = Creator + Describe"| node_describe
+node_creator -->|"ensure_extracted debug.py, _virtualenv.py"| node_appdata_disk
+node_seeder_sel -->|"app-data seeder"| node_base_embed
+node_seeder_sel -->|"pip seeder"| node_pip_invoke
+node_base_embed -.->|"subclass"| node_seeder
+node_base_embed -->|"FromAppData"| node_from_app_data
+node_from_app_data -->|"CopyPipInstall default"| node_pip_copy
+node_from_app_data -->|"SymlinkPipInstall pip&gt;=19.3"| node_pip_symlink
+node_from_app_data -->|"wheel_image py/image/1/&lt;class&gt;/&lt;sha256&gt;"| node_appdata_disk
+node_from_app_data -->|"get_wheel with download fallback"| node_acquire
+node_acquire -->|"from_bundle resolution"| node_bundle
+node_bundle -->|"get_embed_wheel, BUNDLE_SHA256 verify"| node_embed
+node_bundle -->|"periodic_update when due"| node_periodic
+node_periodic -->|"download_wheel to house"| node_acquire
+node_periodic -->|"embed_update_log JSON store"| node_appdata_disk
+node_embed -->|"house and ensure_extracted"| node_appdata_disk
+node_acquire -->|"Wheel / Version"| node_wheels_util
+node_periodic -->|"grace periods CI 1h, minor 28d"| node_wheels_util
+node_appdata_make -->|"writable folder"| node_appdata_disk
+node_appdata_disk -.->|"AppData + ContentStore"| node_appdata_base
+node_activator_sel -->|"ActivationSelector picks shells"| node_activator_base
+node_activator_base -.->|"ViaTemplateActivator base"| node_via_template
+node_via_template -->|"template activate.bat"| node_batch
+
+click node_main "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/__main__.py"
+click node_cli_run "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/run/__init__.py"
+click node_build_parser "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/run/__init__.py"
+click node_session "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/run/session.py"
+click node_options "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/config/cli/parser.py"
+click node_ini "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/config/ini.py"
+click node_discover "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/discovery/builtin.py"
+click node_py_info_shim "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/discovery/py_info.py"
+click node_comp_base "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/run/plugin/base.py"
+click node_creator_sel "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/run/plugin/creators.py"
+click node_seeder_sel "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/run/plugin/seeders.py"
+click node_activator_sel "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/run/plugin/activators.py"
+click node_creator "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/create/creator.py"
+click node_describe "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/create/describe.py"
+click node_via_api "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/create/via_global_ref/api.py"
+click node_venv "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/create/via_global_ref/venv.py"
+click node_cpython3 "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/create/via_global_ref/builtin/cpython/cpython3.py"
+click node_seeder "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/seed/seeder.py"
+click node_base_embed "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/seed/embed/base_embed.py"
+click node_from_app_data "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/seed/embed/via_app_data/via_app_data.py"
+click node_pip_invoke "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/seed/embed/pip_invoke.py"
+click node_pip_copy "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/seed/embed/via_app_data/pip_install/copy.py"
+click node_pip_symlink "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/seed/embed/via_app_data/pip_install/symlink.py"
+click node_wheels_util "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/seed/wheels/util.py"
+click node_acquire "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/seed/wheels/acquire.py"
+click node_bundle "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/seed/wheels/bundle.py"
+click node_embed "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/seed/wheels/embed/__init__.py"
+click node_periodic "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/seed/wheels/periodic_update.py"
+click node_appdata_make "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/app_data/__init__.py"
+click node_appdata_base "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/app_data/base.py"
+click node_appdata_disk "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/app_data/via_disk_folder.py"
+click node_activator_base "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/activation/activator.py"
+click node_via_template "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/activation/via_template.py"
+click node_batch "https://github.com/pypa/virtualenv/blob/main/src/virtualenv/activation/batch/__init__.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_main,node_cli_run,node_build_parser,node_session,node_appdata_make,node_appdata_base,node_appdata_disk toneBlue
+class node_options,node_ini,node_activator_base,node_via_template,node_batch toneAmber
+class node_discover,node_py_info_shim toneMint
+class node_comp_base,node_creator_sel,node_seeder_sel,node_activator_sel toneRose
+class node_creator,node_describe,node_via_api,node_venv,node_cpython3 toneIndigo
+class node_seeder,node_base_embed,node_from_app_data,node_pip_invoke,node_pip_copy,node_pip_symlink,node_wheels_util,node_acquire,node_bundle,node_embed,node_periodic toneTeal
