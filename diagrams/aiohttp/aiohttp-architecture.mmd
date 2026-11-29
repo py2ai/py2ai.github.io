@@ -1,0 +1,137 @@
+flowchart TD
+
+subgraph group_client["Client Core"]
+  node_client_session["ClientSession<br/>[client.py]"]
+  node_connect_and_send["_connect_and_send_request<br/>[client.py]"]
+  node_client_request["ClientRequest<br/>[client_reqrep.py]"]
+  node_client_response["ClientResponse<br/>[client_reqrep.py]"]
+  node_client_ws["ClientWebSocketResponse<br/>[client_ws.py]"]
+end
+
+subgraph group_pool["Connection Pooling"]
+  node_base_connector["BaseConnector<br/>[connector.py]"]
+  node_connection["Connection<br/>[connector.py]"]
+  node_dns_cache["_DNSCacheTable<br/>[connector.py]"]
+  node_tcp_connector["TCPConnector<br/>[connector.py]"]
+  node_resolver["AsyncResolver / ThreadedResolver<br/>[resolver.py]"]
+end
+
+subgraph group_streams["Streams &amp; Payload"]
+  node_stream_reader["StreamReader<br/>[streams.py]"]
+  node_data_queue["DataQueue<br/>[streams.py]"]
+end
+
+subgraph group_server["Web Server Core"]
+  node_application["Application<br/>[web_app.py]"]
+  node_server["Server<br/>[web_server.py]"]
+  node_request_handler["RequestHandler<br/>[web_protocol.py]"]
+  node_base_request["BaseRequest<br/>[web_request.py]"]
+  node_request["Request<br/>[web_request.py]"]
+  node_stream_response["StreamResponse<br/>[web_response.py]"]
+  node_response["Response<br/>[web_response.py]"]
+  node_app_runner["AppRunner / TCPSite<br/>[web_runner.py]"]
+end
+
+subgraph group_route["URL Routing"]
+  node_url_dispatcher["UrlDispatcher"]
+  node_plain_resource["PlainResource"]
+  node_dynamic_resource["DynamicResource"]
+  node_static_resource["StaticResource"]
+end
+
+subgraph group_ws["WebSocket Stack"]
+  node_ws_response["WebSocketResponse<br/>[web_ws.py]"]
+  node_ws_data_queue["WebSocketDataQueue<br/>[reader_py.py]"]
+  node_ws_reader["WebSocketReader<br/>[reader_py.py]"]
+  node_ws_writer["WebSocketWriter<br/>[writer.py]"]
+end
+
+subgraph group_accel["Accelerators &amp; Build"]
+  node_http_parser["HttpRequestParser<br/>[http_parser.py]"]
+  node_http_writer["StreamWriter<br/>[http_writer.py]"]
+  node_mask_cython["_websocket_mask_cython<br/>[mask.pyx]"]
+  node_http_writer_pyx["_http_writer.pyx<br/>[_http_writer.pyx]"]
+end
+
+node_client_session -->|"middleware chain ends in"| node_connect_and_send
+node_client_session -->|"builds per attempt"| node_client_request
+node_client_session -->|"_ws_connect upgrade"| node_client_ws
+node_connect_and_send -->|"connector.connect&#40;req&#41;"| node_base_connector
+node_connect_and_send -->|"binds protocol params"| node_client_response
+node_client_request -->|"send/receive lifecycle"| node_client_response
+node_client_response -->|"payload streams"| node_stream_reader
+node_client_ws -->|"reads WSMessage"| node_ws_data_queue
+node_base_connector -->|"transport creator"| node_tcp_connector
+node_base_connector -->|"host lookups"| node_resolver
+node_base_connector -->|"caches hosts"| node_dns_cache
+node_base_connector -->|"returns pooled handle"| node_connection
+node_connection -->|"protocol feeds reader"| node_stream_reader
+node_http_parser -->|"HttpPayloadParser.feed_data"| node_stream_reader
+node_stream_reader -->|"same waiter pattern"| node_data_queue
+node_app_runner -->|"binds app"| node_application
+node_app_runner -->|"site opens listener"| node_server
+node_server -->|"connection_made spawns"| node_request_handler
+node_request_handler -->|"data_received parsed"| node_http_parser
+node_request_handler -->|"constructs"| node_base_request
+node_base_request -->|"Request subclass"| node_request
+node_request_handler -->|"calls handler&#40;req&#41;"| node_application
+node_application -->|"handlers return"| node_stream_response
+node_response -->|"inherits"| node_stream_response
+node_stream_response -->|"write&#40;&#41; through"| node_http_writer
+node_http_writer -->|"accelerated serializer"| node_http_writer_pyx
+node_application -->|"router property"| node_url_dispatcher
+node_url_dispatcher -->|"exact matches"| node_plain_resource
+node_url_dispatcher -->|"regex matches"| node_dynamic_resource
+node_url_dispatcher -->|"directory trees"| node_static_resource
+node_application -->|"upgrade handlers return"| node_ws_response
+node_ws_response -->|"frames queued L387"| node_ws_data_queue
+node_ws_reader -->|"feed_data WSMessage"| node_ws_data_queue
+node_ws_response -->|"send frames"| node_ws_writer
+node_ws_writer -->|"XOR mask payload"| node_mask_cython
+
+click node_client_session "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/client.py"
+click node_connect_and_send "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/client.py"
+click node_client_request "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/client_reqrep.py"
+click node_client_response "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/client_reqrep.py"
+click node_client_ws "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/client_ws.py"
+click node_base_connector "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/connector.py"
+click node_connection "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/connector.py"
+click node_dns_cache "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/connector.py"
+click node_tcp_connector "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/connector.py"
+click node_resolver "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/resolver.py"
+click node_stream_reader "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/streams.py"
+click node_data_queue "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/streams.py"
+click node_application "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/web_app.py"
+click node_server "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/web_server.py"
+click node_request_handler "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/web_protocol.py"
+click node_base_request "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/web_request.py"
+click node_request "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/web_request.py"
+click node_stream_response "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/web_response.py"
+click node_response "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/web_response.py"
+click node_app_runner "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/web_runner.py"
+click node_url_dispatcher "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/web_urldispatcher.py"
+click node_plain_resource "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/web_urldispatcher.py"
+click node_dynamic_resource "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/web_urldispatcher.py"
+click node_static_resource "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/web_urldispatcher.py"
+click node_ws_response "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/web_ws.py"
+click node_ws_data_queue "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/_websocket/reader_py.py"
+click node_ws_reader "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/_websocket/reader_py.py"
+click node_ws_writer "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/_websocket/writer.py"
+click node_http_parser "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/http_parser.py"
+click node_http_writer "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/http_writer.py"
+click node_mask_cython "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/_websocket/mask.pyx"
+click node_http_writer_pyx "https://github.com/aio-libs/aiohttp/blob/master/aiohttp/_http_writer.pyx"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_client_session,node_connect_and_send,node_client_request,node_client_response,node_client_ws,node_http_parser,node_http_writer,node_mask_cython,node_http_writer_pyx toneBlue
+class node_base_connector,node_connection,node_dns_cache,node_tcp_connector,node_resolver toneAmber
+class node_stream_reader,node_data_queue toneMint
+class node_application,node_server,node_request_handler,node_base_request,node_request,node_stream_response,node_response,node_app_runner toneRose
+class node_url_dispatcher,node_plain_resource,node_dynamic_resource,node_static_resource toneIndigo
+class node_ws_response,node_ws_data_queue,node_ws_reader,node_ws_writer toneTeal
