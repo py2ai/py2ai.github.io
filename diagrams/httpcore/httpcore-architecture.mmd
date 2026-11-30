@@ -1,0 +1,157 @@
+flowchart TD
+
+subgraph group_api["Public API &amp; Models"]
+  node_api["request&#40;&#41; / stream&#40;&#41;<br/>[_api.py]"]
+  node_public_iface["AsyncRequestInterface<br/>[interfaces.py]"]
+  node_models["Request / Response / URL / Origin / Proxy<br/>[_models.py]"]
+end
+
+subgraph group_pool["Connection Pool"]
+  node_pool["AsyncConnectionPool<br/>[connection_pool.py]"]
+  node_pool_request["AsyncPoolRequest<br/>[connection_pool.py]"]
+  node_assign["_assign_requests_to_connections<br/>[connection_pool.py]"]
+  node_pool_stream["PoolByteStream<br/>[connection_pool.py]"]
+end
+
+subgraph group_conns["Connections"]
+  node_conn["AsyncHTTPConnection<br/>[connection.py]"]
+  node_backoff["exponential_backoff<br/>[connection.py]"]
+  node_conn_iface["AsyncConnectionInterface<br/>[interfaces.py]"]
+end
+
+subgraph group_h1["HTTP/1.1"]
+  node_http11["AsyncHTTP11Connection<br/>[http11.py]"]
+  node_http11_state["HTTPConnectionState<br/>[http11.py]"]
+  node_http11_stream["HTTP11ConnectionByteStream<br/>[http11.py]"]
+  node_upgrade_stream["AsyncHTTP11UpgradeStream<br/>[http11.py]"]
+end
+
+subgraph group_h2["HTTP/2"]
+  node_http2["AsyncHTTP2Connection<br/>[http2.py]"]
+  node_http2_flow["_wait_for_outgoing_flow<br/>[http2.py]"]
+  node_http2_stream["HTTP2ConnectionByteStream<br/>[http2.py]"]
+end
+
+subgraph group_proxies["Proxies"]
+  node_http_proxy["AsyncHTTPProxy<br/>[http_proxy.py]"]
+  node_forward_proxy["AsyncForwardHTTPConnection<br/>[http_proxy.py]"]
+  node_tunnel_proxy["AsyncTunnelHTTPConnection<br/>[http_proxy.py]"]
+  node_socks_proxy["AsyncSOCKSProxy<br/>[socks_proxy.py]"]
+  node_socks_conn["AsyncSocks5Connection<br/>[socks_proxy.py]"]
+end
+
+subgraph group_backends["Network Backends"]
+  node_auto_backend["AutoBackend<br/>[auto.py]"]
+  node_backend_base["AsyncNetworkBackend / AsyncNetworkStream<br/>[base.py]"]
+  node_anyio_backend["AnyIOBackend / AnyIOStream<br/>[anyio.py]"]
+  node_trio_backend["TrioBackend / TrioStream<br/>[trio.py]"]
+  node_sync_backend["SyncBackend / TLSinTLSStream<br/>[sync.py]"]
+  node_mock_backend["MockBackend / MockStream<br/>[mock.py]"]
+end
+
+subgraph group_sync["Sync Mirror &amp; Primitives"]
+  node_sync_mod["AsyncLock / AsyncEvent / AsyncSemaphore"]
+  node_sync_pool["ConnectionPool &#40;sync&#41;<br/>[connection_pool.py]"]
+  node_sync_conn["HTTPConnection &#40;sync&#41;<br/>[connection.py]"]
+  node_sync_http11["HTTP11Connection &#40;sync&#41;<br/>[http11.py]"]
+  node_sync_http2["HTTP2Connection &#40;sync&#41;<br/>[http2.py]"]
+  node_unasync_tool["scripts/unasync.py<br/>[unasync.py]"]
+end
+
+node_api -->|"uses sync pool"| node_pool
+node_api -->|"builds Request"| node_models
+node_public_iface -->|"shared request contract"| node_pool
+node_pool -->|"queues"| node_pool_request
+node_pool -->|"one pass per event"| node_assign
+node_assign -->|"assigns connection"| node_pool_request
+node_pool_stream -->|"returns connection on close"| node_pool
+node_pool -->|"creates"| node_conn
+node_pool -->|"proxy configured"| node_http_proxy
+node_http_proxy -->|"http scheme"| node_forward_proxy
+node_http_proxy -->|"https scheme"| node_tunnel_proxy
+node_pool -->|"socks5 scheme"| node_socks_proxy
+node_socks_proxy -->|"creates"| node_socks_conn
+node_conn -->|"implements"| node_conn_iface
+node_conn -->|"ALPN http/1.1"| node_http11
+node_conn -->|"ALPN h2"| node_http2
+node_conn -->|"retry delays"| node_backoff
+node_conn -->|"connect_tcp"| node_auto_backend
+node_http11 -->|"implements"| node_conn_iface
+node_http11 -->|"tracks"| node_http11_state
+node_http11 -->|"streams body"| node_http11_stream
+node_http11 -->|"101 / CONNECT"| node_upgrade_stream
+node_http11 -->|"read / write"| node_backend_base
+node_http11 -->|"state lock"| node_sync_mod
+node_http2 -->|"implements"| node_conn_iface
+node_http2 -->|"flow control"| node_http2_flow
+node_http2 -->|"streams body"| node_http2_stream
+node_http2 -->|"read / write"| node_backend_base
+node_http2 -->|"four locks"| node_sync_mod
+node_forward_proxy -->|"implements"| node_conn_iface
+node_tunnel_proxy -->|"implements"| node_conn_iface
+node_socks_conn -->|"implements"| node_conn_iface
+node_auto_backend -->|"trio detected"| node_trio_backend
+node_auto_backend -->|"otherwise"| node_anyio_backend
+node_auto_backend -->|"implements"| node_backend_base
+node_anyio_backend -->|"implements"| node_backend_base
+node_trio_backend -->|"implements"| node_backend_base
+node_sync_backend -->|"implements"| node_backend_base
+node_mock_backend -->|"implements"| node_backend_base
+node_pool -->|"AsyncThreadLock"| node_sync_mod
+node_unasync_tool -->|"generates"| node_sync_pool
+node_unasync_tool -->|"generates"| node_sync_conn
+node_unasync_tool -->|"generates"| node_sync_http11
+node_unasync_tool -->|"generates"| node_sync_http2
+node_sync_pool -->|"creates"| node_sync_conn
+node_sync_conn -->|"ALPN http/1.1"| node_sync_http11
+node_sync_conn -->|"ALPN h2"| node_sync_http2
+node_sync_conn -->|"connects via"| node_sync_backend
+
+click node_api "https://github.com/encode/httpcore/blob/master/httpcore/_api.py"
+click node_public_iface "https://github.com/encode/httpcore/blob/master/httpcore/_async/interfaces.py"
+click node_models "https://github.com/encode/httpcore/blob/master/httpcore/_models.py"
+click node_pool "https://github.com/encode/httpcore/blob/master/httpcore/_async/connection_pool.py"
+click node_pool_request "https://github.com/encode/httpcore/blob/master/httpcore/_async/connection_pool.py"
+click node_assign "https://github.com/encode/httpcore/blob/master/httpcore/_async/connection_pool.py"
+click node_pool_stream "https://github.com/encode/httpcore/blob/master/httpcore/_async/connection_pool.py"
+click node_conn "https://github.com/encode/httpcore/blob/master/httpcore/_async/connection.py"
+click node_backoff "https://github.com/encode/httpcore/blob/master/httpcore/_async/connection.py"
+click node_conn_iface "https://github.com/encode/httpcore/blob/master/httpcore/_async/interfaces.py"
+click node_http11 "https://github.com/encode/httpcore/blob/master/httpcore/_async/http11.py"
+click node_http11_state "https://github.com/encode/httpcore/blob/master/httpcore/_async/http11.py"
+click node_http11_stream "https://github.com/encode/httpcore/blob/master/httpcore/_async/http11.py"
+click node_upgrade_stream "https://github.com/encode/httpcore/blob/master/httpcore/_async/http11.py"
+click node_http2 "https://github.com/encode/httpcore/blob/master/httpcore/_async/http2.py"
+click node_http2_flow "https://github.com/encode/httpcore/blob/master/httpcore/_async/http2.py"
+click node_http2_stream "https://github.com/encode/httpcore/blob/master/httpcore/_async/http2.py"
+click node_http_proxy "https://github.com/encode/httpcore/blob/master/httpcore/_async/http_proxy.py"
+click node_forward_proxy "https://github.com/encode/httpcore/blob/master/httpcore/_async/http_proxy.py"
+click node_tunnel_proxy "https://github.com/encode/httpcore/blob/master/httpcore/_async/http_proxy.py"
+click node_socks_proxy "https://github.com/encode/httpcore/blob/master/httpcore/_async/socks_proxy.py"
+click node_socks_conn "https://github.com/encode/httpcore/blob/master/httpcore/_async/socks_proxy.py"
+click node_auto_backend "https://github.com/encode/httpcore/blob/master/httpcore/_backends/auto.py"
+click node_backend_base "https://github.com/encode/httpcore/blob/master/httpcore/_backends/base.py"
+click node_anyio_backend "https://github.com/encode/httpcore/blob/master/httpcore/_backends/anyio.py"
+click node_trio_backend "https://github.com/encode/httpcore/blob/master/httpcore/_backends/trio.py"
+click node_sync_backend "https://github.com/encode/httpcore/blob/master/httpcore/_backends/sync.py"
+click node_mock_backend "https://github.com/encode/httpcore/blob/master/httpcore/_backends/mock.py"
+click node_sync_mod "https://github.com/encode/httpcore/blob/master/httpcore/_synchronization.py"
+click node_sync_pool "https://github.com/encode/httpcore/blob/master/httpcore/_sync/connection_pool.py"
+click node_sync_conn "https://github.com/encode/httpcore/blob/master/httpcore/_sync/connection.py"
+click node_sync_http11 "https://github.com/encode/httpcore/blob/master/httpcore/_sync/http11.py"
+click node_sync_http2 "https://github.com/encode/httpcore/blob/master/httpcore/_sync/http2.py"
+click node_unasync_tool "https://github.com/encode/httpcore/blob/master/scripts/unasync.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_api,node_public_iface,node_models,node_auto_backend,node_backend_base,node_anyio_backend,node_trio_backend,node_sync_backend,node_mock_backend toneBlue
+class node_pool,node_pool_request,node_assign,node_pool_stream,node_sync_mod,node_sync_pool,node_sync_conn,node_sync_http11,node_sync_http2,node_unasync_tool toneAmber
+class node_conn,node_backoff,node_conn_iface toneMint
+class node_http11,node_http11_state,node_http11_stream,node_upgrade_stream toneRose
+class node_http2,node_http2_flow,node_http2_stream toneIndigo
+class node_http_proxy,node_forward_proxy,node_tunnel_proxy,node_socks_proxy,node_socks_conn toneTeal
