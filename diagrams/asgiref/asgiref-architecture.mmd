@@ -1,0 +1,136 @@
+flowchart TD
+
+subgraph group_bridge["sync.py: Bridge Classes"]
+  node_async_to_sync_cls["AsyncToSync<br/>[sync.py]"]
+  node_sync_to_async_cls["SyncToAsync<br/>[sync.py]"]
+  node_thread_sensitive_ctx["ThreadSensitiveContext<br/>[sync.py]"]
+end
+
+subgraph group_sync_int["sync.py: Call Internals"]
+  node_ats_call["AsyncToSync.__call__<br/>[sync.py]"]
+  node_main_wrap["main_wrap<br/>[sync.py]"]
+  node_sta_call["SyncToAsync.__call__<br/>[sync.py]"]
+  node_thread_handler["thread_handler<br/>[sync.py]"]
+  node_threadlocal["SyncToAsync.threadlocal<br/>[sync.py]"]
+  node_executors_local["AsyncToSync.executors<br/>[sync.py]"]
+  node_loop_thread_executors["loop_thread_executors<br/>[sync.py]"]
+  node_restore_context["_restore_context<br/>[sync.py]"]
+  node_single_thread_executor["single_thread_executor<br/>[sync.py]"]
+end
+
+subgraph group_executors["Executors and Queues &#40;current_thread_executor.py&#41;"]
+  node_cte["CurrentThreadExecutor"]
+  node_run_until_future["run_until_future"]
+  node_cte_submit["submit"]
+  node_work_item["_WorkItem"]
+end
+
+subgraph group_local_state["local.py: State Storage"]
+  node_local["Local<br/>[local.py]"]
+  node_default_local["_DefaultLocal<br/>[local.py]"]
+  node_thread_critical_local["_ThreadCriticalLocal<br/>[local.py]"]
+  node_cvar["_CVar<br/>[local.py]"]
+  node_storage_cls["_Storage<br/>[local.py]"]
+  node_rehome["_rehome<br/>[local.py]"]
+end
+
+subgraph group_wsgi_adapter["wsgi.py: WSGI Adapter"]
+  node_wsgi["WsgiToAsgi<br/>[wsgi.py]"]
+  node_wsgi_instance["WsgiToAsgiInstance<br/>[wsgi.py]"]
+  node_build_environ["build_environ<br/>[wsgi.py]"]
+  node_start_response["start_response<br/>[wsgi.py]"]
+  node_run_wsgi_app["run_wsgi_app<br/>[wsgi.py]"]
+end
+
+subgraph group_runtime["Server, Compat, Types, Testing"]
+  node_stateless_server["StatelessServer<br/>[server.py]"]
+  node_app_instances["get_or_create_application_instance<br/>[server.py]"]
+  node_app_checker["application_checker<br/>[server.py]"]
+  node_compat["guarantee_single_callable<br/>[compatibility.py]"]
+  node_typing["ASGI TypedDicts<br/>[typing.py]"]
+  node_communicator["ApplicationCommunicator<br/>[testing.py]"]
+end
+
+node_async_to_sync_cls -->|"invokes"| node_ats_call
+node_sync_to_async_cls -->|"invokes"| node_sta_call
+node_thread_sensitive_ctx -->|"supplies per-context executor"| node_sta_call
+node_ats_call -->|"schedules the awaitable"| node_main_wrap
+node_ats_call -->|"pushes a CurrentThreadExecutor"| node_executors_local
+node_ats_call -->|"finds the parent loop and pid"| node_threadlocal
+node_ats_call -->|"registers loop-to-executor map"| node_loop_thread_executors
+node_sta_call -->|"runs via run_in_executor"| node_thread_handler
+node_sta_call -->|"reads thread_sensitive_context"| node_thread_sensitive_ctx
+node_sta_call -->|"checks for a parent sync thread"| node_executors_local
+node_sta_call -->|"default thread-sensitive target"| node_single_thread_executor
+node_thread_handler -->|"records main_event_loop"| node_threadlocal
+node_main_wrap -->|"restores child context"| node_restore_context
+node_sta_call -->|"re-homes storage on the worker"| node_restore_context
+node_restore_context -->|"moves _Storage across threads"| node_rehome
+node_cte -->|"drains the queue"| node_run_until_future
+node_cte_submit -->|"enqueues from another thread"| node_cte
+node_run_until_future -->|"pops and runs items"| node_work_item
+node_cte_submit -->|"wraps the call"| node_work_item
+node_local -->|"thread_critical=False"| node_default_local
+node_local -->|"thread_critical=True"| node_thread_critical_local
+node_default_local -->|"RLock-guarded access"| node_cvar
+node_thread_critical_local -->|"per-task storage in async"| node_cvar
+node_cvar -->|"thread-tagged dict"| node_storage_cls
+node_storage_cls -->|"re-tags owner thread id"| node_rehome
+node_wsgi -->|"per-socket instance"| node_wsgi_instance
+node_wsgi_instance -->|"scope to environ"| node_build_environ
+node_wsgi_instance -->|"@sync_to_async subthread"| node_run_wsgi_app
+node_wsgi_instance -->|"wraps send"| node_async_to_sync_cls
+node_run_wsgi_app -->|"collects status and headers"| node_start_response
+node_stateless_server -->|"pools instances"| node_app_instances
+node_app_checker -->|"prunes every 100ms"| node_stateless_server
+node_app_instances -->|"single-callable guard"| node_compat
+node_typing -->|"message shapes"| node_wsgi_instance
+node_communicator -->|"test harness wraps app"| node_compat
+
+click node_async_to_sync_cls "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_sync_to_async_cls "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_thread_sensitive_ctx "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_ats_call "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_main_wrap "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_sta_call "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_thread_handler "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_threadlocal "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_executors_local "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_loop_thread_executors "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_restore_context "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_single_thread_executor "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_cte "https://github.com/django/asgiref/blob/main/asgiref/current_thread_executor.py"
+click node_run_until_future "https://github.com/django/asgiref/blob/main/asgiref/current_thread_executor.py"
+click node_cte_submit "https://github.com/django/asgiref/blob/main/asgiref/current_thread_executor.py"
+click node_work_item "https://github.com/django/asgiref/blob/main/asgiref/current_thread_executor.py"
+click node_local "https://github.com/django/asgiref/blob/main/asgiref/local.py"
+click node_default_local "https://github.com/django/asgiref/blob/main/asgiref/local.py"
+click node_thread_critical_local "https://github.com/django/asgiref/blob/main/asgiref/local.py"
+click node_cvar "https://github.com/django/asgiref/blob/main/asgiref/local.py"
+click node_storage_cls "https://github.com/django/asgiref/blob/main/asgiref/local.py"
+click node_rehome "https://github.com/django/asgiref/blob/main/asgiref/local.py"
+click node_wsgi "https://github.com/django/asgiref/blob/main/asgiref/wsgi.py"
+click node_wsgi_instance "https://github.com/django/asgiref/blob/main/asgiref/wsgi.py"
+click node_build_environ "https://github.com/django/asgiref/blob/main/asgiref/wsgi.py"
+click node_start_response "https://github.com/django/asgiref/blob/main/asgiref/wsgi.py"
+click node_run_wsgi_app "https://github.com/django/asgiref/blob/main/asgiref/wsgi.py"
+click node_stateless_server "https://github.com/django/asgiref/blob/main/asgiref/server.py"
+click node_app_instances "https://github.com/django/asgiref/blob/main/asgiref/server.py"
+click node_app_checker "https://github.com/django/asgiref/blob/main/asgiref/server.py"
+click node_compat "https://github.com/django/asgiref/blob/main/asgiref/compatibility.py"
+click node_typing "https://github.com/django/asgiref/blob/main/asgiref/typing.py"
+click node_communicator "https://github.com/django/asgiref/blob/main/asgiref/testing.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_async_to_sync_cls,node_sync_to_async_cls,node_thread_sensitive_ctx toneBlue
+class node_ats_call,node_main_wrap,node_sta_call,node_thread_handler,node_threadlocal,node_executors_local,node_loop_thread_executors,node_restore_context,node_single_thread_executor toneAmber
+class node_cte,node_run_until_future,node_cte_submit,node_work_item toneMint
+class node_local,node_default_local,node_thread_critical_local,node_cvar,node_storage_cls,node_rehome toneRose
+class node_wsgi,node_wsgi_instance,node_build_environ,node_start_response,node_run_wsgi_app toneIndigo
+class node_stateless_server,node_app_instances,node_app_checker,node_compat,node_typing,node_communicator toneTeal

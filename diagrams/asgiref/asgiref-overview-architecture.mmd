@@ -1,0 +1,67 @@
+flowchart TD
+
+subgraph group_bridge["Sync/Async Bridge &#40;sync.py&#41;"]
+  node_sync_to_async["SyncToAsync<br/>[sync.py]"]
+  node_async_to_sync["AsyncToSync<br/>[sync.py]"]
+  node_thread_sensitive_ctx["ThreadSensitiveContext<br/>[sync.py]"]
+end
+
+subgraph group_executors["Thread Executors"]
+  node_current_thread_executor["CurrentThreadExecutor"]
+  node_single_thread_executor["single_thread_executor<br/>[sync.py]"]
+end
+
+subgraph group_state["Task and Thread State &#40;local.py&#41;"]
+  node_local["Local<br/>[local.py]"]
+  node_cvar_storage["_Storage / _rehome<br/>[local.py]"]
+end
+
+subgraph group_adapters["Protocol Adapters"]
+  node_wsgi_adapter["WsgiToAsgi<br/>[wsgi.py]"]
+end
+
+subgraph group_runtime["Server and Contracts"]
+  node_stateless_server["StatelessServer<br/>[server.py]"]
+  node_compat["guarantee_single_callable<br/>[compatibility.py]"]
+  node_typing["ASGI TypedDicts<br/>[typing.py]"]
+end
+
+node_async_to_sync -->|"re-enters nested sync code via threadlocal"| node_sync_to_async
+node_sync_to_async -->|"lets nested async calls escape the worker thread"| node_async_to_sync
+node_async_to_sync -->|"idles on the work queue"| node_current_thread_executor
+node_sync_to_async -->|"runs sync code back on the parent thread"| node_current_thread_executor
+node_sync_to_async -->|"default thread-sensitive target"| node_single_thread_executor
+node_thread_sensitive_ctx -->|"pins one executor per context"| node_single_thread_executor
+node_sync_to_async -->|"selects executor by contextvar"| node_thread_sensitive_ctx
+node_sync_to_async -->|"re-homes context on the worker thread"| node_local
+node_cvar_storage -->|"thread-tagged data backing"| node_local
+node_wsgi_adapter -->|"WSGI app runs in a subthread"| node_sync_to_async
+node_wsgi_adapter -->|"bridges send back to async"| node_async_to_sync
+node_wsgi_adapter -->|"http.request / http.response.start events"| node_typing
+node_stateless_server -->|"single-callable guard"| node_compat
+node_stateless_server -->|"scope and event contracts"| node_typing
+
+click node_sync_to_async "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_async_to_sync "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_thread_sensitive_ctx "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_current_thread_executor "https://github.com/django/asgiref/blob/main/asgiref/current_thread_executor.py"
+click node_single_thread_executor "https://github.com/django/asgiref/blob/main/asgiref/sync.py"
+click node_local "https://github.com/django/asgiref/blob/main/asgiref/local.py"
+click node_cvar_storage "https://github.com/django/asgiref/blob/main/asgiref/local.py"
+click node_wsgi_adapter "https://github.com/django/asgiref/blob/main/asgiref/wsgi.py"
+click node_stateless_server "https://github.com/django/asgiref/blob/main/asgiref/server.py"
+click node_compat "https://github.com/django/asgiref/blob/main/asgiref/compatibility.py"
+click node_typing "https://github.com/django/asgiref/blob/main/asgiref/typing.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_sync_to_async,node_async_to_sync,node_thread_sensitive_ctx toneBlue
+class node_current_thread_executor,node_single_thread_executor toneAmber
+class node_local,node_cvar_storage toneMint
+class node_wsgi_adapter toneRose
+class node_stateless_server,node_compat,node_typing toneIndigo
