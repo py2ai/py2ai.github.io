@@ -1,0 +1,45 @@
+{
+  "owner": "encode",
+  "repo": "uvicorn",
+  "branch": "main",
+  "groups": [
+    {"id": "cli", "name": "Entry & Config", "label": "Entry & Config"},
+    {"id": "core", "name": "Server Core", "label": "Server Core"},
+    {"id": "lifespan", "name": "App Lifecycle", "label": "App Lifecycle"},
+    {"id": "http", "name": "HTTP Protocols", "label": "HTTP Protocols"},
+    {"id": "ws", "name": "WebSocket Protocols", "label": "WebSocket Protocols"},
+    {"id": "runtime", "name": "Process Supervision", "label": "Process Supervision"}
+  ],
+  "nodes": [
+    {"id": "run_fn", "label": "run()", "file": "main.py", "path": "uvicorn/main.py", "group": "Entry & Config", "groupId": "cli", "desc": "Public entry point: builds a Config, then dispatches to a single Server, ChangeReload, or Multiprocess depending on --reload and --workers."},
+    {"id": "config", "label": "Config", "file": "config.py", "path": "uvicorn/config.py", "group": "Entry & Config", "groupId": "cli", "desc": "Every CLI flag lands here. load() imports the app, resolves protocol classes, builds the SSL context and wraps the app in middleware."},
+    {"id": "server", "label": "Server", "file": "server.py", "path": "uvicorn/server.py", "group": "Server Core", "groupId": "core", "desc": "The lifecycle state machine: run → startup → main_loop → shutdown, all driven by asyncio and 0.1s ticks."},
+    {"id": "server_state", "label": "ServerState", "file": "server.py", "path": "uvicorn/server.py", "group": "Server Core", "groupId": "core", "desc": "Shared per-process state: total_requests, the live connection set, task set and default response headers."},
+    {"id": "lifespan_on", "label": "LifespanOn", "file": "on.py", "path": "uvicorn/lifespan/on.py", "group": "App Lifecycle", "groupId": "lifespan", "desc": "Speaks the ASGI lifespan protocol over a receive queue, exposing startup/shutdown events and a shared state dict."},
+    {"id": "http_auto", "label": "AutoHTTPProtocol", "file": "auto.py", "path": "uvicorn/protocols/http/auto.py", "group": "HTTP Protocols", "groupId": "http", "desc": "Import-time probe: HttpToolsProtocol if httptools is installed, otherwise the pure-Python H11Protocol."},
+    {"id": "httptools_proto", "label": "HttpToolsProtocol", "file": "httptools_impl.py", "path": "uvicorn/protocols/http/httptools_impl.py", "group": "HTTP Protocols", "groupId": "http", "desc": "The fast default: C-level HTTP/1.1 parsing, precomputed status lines, WebSocket upgrade handoff, RequestResponseCycle per request."},
+    {"id": "h11_proto", "label": "H11Protocol", "file": "h11_impl.py", "path": "uvicorn/protocols/http/h11_impl.py", "group": "HTTP Protocols", "groupId": "http", "desc": "Fallback HTTP/1.1 implementation built on the h11 state machine library."},
+    {"id": "auto_zttp", "label": "AutoZttpProtocol", "file": "auto_zttp_impl.py", "path": "uvicorn/protocols/http/auto_zttp_impl.py", "group": "HTTP Protocols", "groupId": "http", "desc": "HTTP/2 gate: picks ZttpH2Protocol via TLS ALPN or the h2c preface sniff, else ZttpProtocol for HTTP/1.1."},
+    {"id": "ws_auto", "label": "AutoWebSocketsProtocol", "file": "auto.py", "path": "uvicorn/protocols/websockets/auto.py", "group": "WebSocket Protocols", "groupId": "ws", "desc": "Chooses the websockets sans-io implementation, falls back to wsproto, else disables WebSocket support."},
+    {"id": "multiprocess", "label": "Multiprocess", "file": "multiprocess.py", "path": "uvicorn/supervisors/multiprocess.py", "group": "Process Supervision", "groupId": "runtime", "desc": "Parent supervisor for --workers N: binds the socket once, spawns children, health-checks them and respawns the dead."},
+    {"id": "loops_auto", "label": "auto_loop_factory", "file": "auto.py", "path": "uvicorn/loops/auto.py", "group": "Process Supervision", "groupId": "runtime", "desc": "Event loop selection: uvloop when importable, otherwise asyncio's selector loop (Proactor on Windows)."}
+  ],
+  "edges": [
+    {"from": "run_fn", "to": "config", "label": "Config(app, ...)"},
+    {"from": "run_fn", "to": "server", "label": "single process"},
+    {"from": "run_fn", "to": "multiprocess", "label": "--workers > 1"},
+    {"from": "config", "to": "loops_auto", "label": "get_loop_factory()"},
+    {"from": "config", "to": "lifespan_on", "label": "LIFESPAN['auto']"},
+    {"from": "config", "to": "http_auto", "label": "HTTP_PROTOCOLS['auto']"},
+    {"from": "config", "to": "ws_auto", "label": "WS_PROTOCOLS['auto']"},
+    {"from": "server", "to": "server_state", "label": "one per process"},
+    {"from": "server", "to": "loops_auto", "label": "asyncio_run(loop_factory=...)"},
+    {"from": "server", "to": "lifespan_on", "label": "startup / shutdown events"},
+    {"from": "server", "to": "http_auto", "label": "create_protocol per connection"},
+    {"from": "http_auto", "to": "httptools_proto", "label": "httptools installed"},
+    {"from": "http_auto", "to": "h11_proto", "label": "pure-Python fallback"},
+    {"from": "httptools_proto", "to": "auto_zttp", "label": "--http zttp (+ --http2)"},
+    {"from": "httptools_proto", "to": "ws_auto", "label": "Connection: upgrade"},
+    {"from": "multiprocess", "to": "server", "label": "child target: Server.run"}
+  ]
+}

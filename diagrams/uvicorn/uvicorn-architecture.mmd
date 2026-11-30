@@ -1,0 +1,147 @@
+flowchart TD
+
+subgraph group_cli["Entry &amp; Config"]
+  node_main_cli["click main&#40;&#41;<br/>[main.py]"]
+  node_run_fn["run&#40;&#41;<br/>[main.py]"]
+  node_config["Config<br/>[config.py]"]
+  node_ssl_ctx["create_ssl_context&#40;&#41;<br/>[config.py]"]
+  node_bind_socket["Config.bind_socket&#40;&#41;<br/>[config.py]"]
+  node_loop_factory["get_loop_factory&#40;&#41;<br/>[config.py]"]
+end
+
+subgraph group_core["Server Core"]
+  node_server["Server<br/>[server.py]"]
+  node_serve_fn["serve&#40;&#41;<br/>[server.py]"]
+  node_startup_fn["startup&#40;&#41;<br/>[server.py]"]
+  node_main_loop["main_loop&#40;&#41;<br/>[server.py]"]
+  node_on_tick["on_tick&#40;&#41;<br/>[server.py]"]
+  node_shutdown_fn["shutdown&#40;&#41;<br/>[server.py]"]
+  node_server_state["ServerState<br/>[server.py]"]
+end
+
+subgraph group_lifespan["App Lifecycle &amp; Middleware"]
+  node_lifespan_on["LifespanOn<br/>[on.py]"]
+  node_lifespan_off["LifespanOff<br/>[off.py]"]
+  node_asgi2_mw["ASGI2Middleware<br/>[asgi2.py]"]
+  node_wsgi_mw["_WSGIMiddleware<br/>[wsgi.py]"]
+  node_proxy_headers["ProxyHeadersMiddleware<br/>[proxy_headers.py]"]
+end
+
+subgraph group_http["HTTP Protocols"]
+  node_http_auto["AutoHTTPProtocol<br/>[auto.py]"]
+  node_httptools_proto["HttpToolsProtocol<br/>[httptools_impl.py]"]
+  node_h11_proto["H11Protocol<br/>[h11_impl.py]"]
+  node_zttp_proto["ZttpProtocol<br/>[zttp_impl.py]"]
+  node_zttp_h2["ZttpH2Protocol<br/>[zttp_h2_impl.py]"]
+  node_auto_zttp["AutoZttpProtocol<br/>[auto_zttp_impl.py]"]
+  node_flow_control["FlowControl<br/>[flow_control.py]"]
+  node_request_cycle["RequestResponseCycle<br/>[httptools_impl.py]"]
+end
+
+subgraph group_ws["WebSocket Protocols"]
+  node_ws_auto["AutoWebSocketsProtocol<br/>[auto.py]"]
+  node_ws_sansio["WebSocketsSansIOProtocol"]
+  node_wsproto_impl["WSProtocol<br/>[wsproto_impl.py]"]
+end
+
+subgraph group_runtime["Process Supervision"]
+  node_multiprocess["Multiprocess<br/>[multiprocess.py]"]
+  node_process["Process<br/>[multiprocess.py]"]
+  node_basereload["BaseReload<br/>[basereload.py]"]
+  node_watchfilesreload["WatchFilesReload"]
+  node_statreload["StatReload<br/>[statreload.py]"]
+end
+
+node_main_cli -->|"click options -&gt; kwargs"| node_run_fn
+node_run_fn -->|"Config&#40;app, ...&#41;"| node_config
+node_run_fn -->|"--reload -&gt; ChangeReload.run&#40;&#41;"| node_basereload
+node_run_fn -->|"--workers &gt; 1"| node_multiprocess
+node_run_fn -->|"single process"| node_server
+node_config -->|"is_ssl -&gt; SSLContext"| node_ssl_ctx
+node_config -->|"parent binds once"| node_bind_socket
+node_config -->|"LOOP_FACTORIES"| node_loop_factory
+node_config -->|"lifespan auto/on"| node_lifespan_on
+node_config -->|"lifespan off"| node_lifespan_off
+node_config -->|"HTTP_PROTOCOLS&#91;'auto'&#93;"| node_http_auto
+node_config -->|"WS_PROTOCOLS&#91;'auto'&#93;"| node_ws_auto
+node_config -->|"interface asgi2"| node_asgi2_mw
+node_config -->|"interface wsgi"| node_wsgi_mw
+node_config -->|"proxy_headers=True"| node_proxy_headers
+node_config -->|"http2=True"| node_auto_zttp
+node_server -->|"run&#40;&#41; -&gt; serve&#40;&#41;"| node_serve_fn
+node_serve_fn -->|"_serve sequence"| node_startup_fn
+node_serve_fn -->|"on exit"| node_shutdown_fn
+node_startup_fn -->|"lifespan.startup&#40;&#41;"| node_lifespan_on
+node_startup_fn -->|"create_protocol factory"| node_http_auto
+node_startup_fn -->|"unless should_exit"| node_main_loop
+node_main_loop -->|"0.1s tick"| node_on_tick
+node_on_tick -->|"date header refresh"| node_server_state
+node_shutdown_fn -->|"connection.shutdown&#40;&#41;"| node_server_state
+node_shutdown_fn -->|"lifespan.shutdown&#40;&#41;"| node_lifespan_on
+node_server -->|"owns"| node_server_state
+node_server -->|"asyncio_run&#40;loop_factory=...&#41;"| node_loop_factory
+node_http_auto -->|"httptools installed"| node_httptools_proto
+node_http_auto -->|"fallback"| node_h11_proto
+node_httptools_proto -->|"one per request"| node_request_cycle
+node_httptools_proto -->|"pause_reading 64KiB"| node_flow_control
+node_h11_proto -->|"drain&#40;&#41;/backpressure"| node_flow_control
+node_auto_zttp -->|"no h2 preface"| node_zttp_proto
+node_auto_zttp -->|"ALPN h2 / preface"| node_zttp_h2
+node_httptools_proto -->|"Connection: upgrade"| node_ws_auto
+node_h11_proto -->|"Connection: upgrade"| node_ws_auto
+node_ws_auto -->|"websockets installed"| node_ws_sansio
+node_ws_auto -->|"wsproto fallback"| node_wsproto_impl
+node_multiprocess -->|"ping/pong healthcheck"| node_process
+node_multiprocess -->|"shared listen socket"| node_bind_socket
+node_basereload -->|"watchfiles backend"| node_watchfilesreload
+node_basereload -->|"polling backend"| node_statreload
+node_process -->|"child runs Server.run"| node_server
+
+click node_main_cli "https://github.com/encode/uvicorn/blob/main/uvicorn/main.py"
+click node_run_fn "https://github.com/encode/uvicorn/blob/main/uvicorn/main.py"
+click node_config "https://github.com/encode/uvicorn/blob/main/uvicorn/config.py"
+click node_ssl_ctx "https://github.com/encode/uvicorn/blob/main/uvicorn/config.py"
+click node_bind_socket "https://github.com/encode/uvicorn/blob/main/uvicorn/config.py"
+click node_loop_factory "https://github.com/encode/uvicorn/blob/main/uvicorn/config.py"
+click node_server "https://github.com/encode/uvicorn/blob/main/uvicorn/server.py"
+click node_serve_fn "https://github.com/encode/uvicorn/blob/main/uvicorn/server.py"
+click node_startup_fn "https://github.com/encode/uvicorn/blob/main/uvicorn/server.py"
+click node_main_loop "https://github.com/encode/uvicorn/blob/main/uvicorn/server.py"
+click node_on_tick "https://github.com/encode/uvicorn/blob/main/uvicorn/server.py"
+click node_shutdown_fn "https://github.com/encode/uvicorn/blob/main/uvicorn/server.py"
+click node_server_state "https://github.com/encode/uvicorn/blob/main/uvicorn/server.py"
+click node_lifespan_on "https://github.com/encode/uvicorn/blob/main/uvicorn/lifespan/on.py"
+click node_lifespan_off "https://github.com/encode/uvicorn/blob/main/uvicorn/lifespan/off.py"
+click node_asgi2_mw "https://github.com/encode/uvicorn/blob/main/uvicorn/middleware/asgi2.py"
+click node_wsgi_mw "https://github.com/encode/uvicorn/blob/main/uvicorn/middleware/wsgi.py"
+click node_proxy_headers "https://github.com/encode/uvicorn/blob/main/uvicorn/middleware/proxy_headers.py"
+click node_http_auto "https://github.com/encode/uvicorn/blob/main/uvicorn/protocols/http/auto.py"
+click node_httptools_proto "https://github.com/encode/uvicorn/blob/main/uvicorn/protocols/http/httptools_impl.py"
+click node_h11_proto "https://github.com/encode/uvicorn/blob/main/uvicorn/protocols/http/h11_impl.py"
+click node_zttp_proto "https://github.com/encode/uvicorn/blob/main/uvicorn/protocols/http/zttp_impl.py"
+click node_zttp_h2 "https://github.com/encode/uvicorn/blob/main/uvicorn/protocols/http/zttp_h2_impl.py"
+click node_auto_zttp "https://github.com/encode/uvicorn/blob/main/uvicorn/protocols/http/auto_zttp_impl.py"
+click node_flow_control "https://github.com/encode/uvicorn/blob/main/uvicorn/protocols/http/flow_control.py"
+click node_request_cycle "https://github.com/encode/uvicorn/blob/main/uvicorn/protocols/http/httptools_impl.py"
+click node_ws_auto "https://github.com/encode/uvicorn/blob/main/uvicorn/protocols/websockets/auto.py"
+click node_ws_sansio "https://github.com/encode/uvicorn/blob/main/uvicorn/protocols/websockets/websockets_sansio_impl.py"
+click node_wsproto_impl "https://github.com/encode/uvicorn/blob/main/uvicorn/protocols/websockets/wsproto_impl.py"
+click node_multiprocess "https://github.com/encode/uvicorn/blob/main/uvicorn/supervisors/multiprocess.py"
+click node_process "https://github.com/encode/uvicorn/blob/main/uvicorn/supervisors/multiprocess.py"
+click node_basereload "https://github.com/encode/uvicorn/blob/main/uvicorn/supervisors/basereload.py"
+click node_watchfilesreload "https://github.com/encode/uvicorn/blob/main/uvicorn/supervisors/watchfilesreload.py"
+click node_statreload "https://github.com/encode/uvicorn/blob/main/uvicorn/supervisors/statreload.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_main_cli,node_run_fn,node_config,node_ssl_ctx,node_bind_socket,node_loop_factory toneBlue
+class node_server,node_serve_fn,node_startup_fn,node_main_loop,node_on_tick,node_shutdown_fn,node_server_state toneAmber
+class node_lifespan_on,node_lifespan_off,node_asgi2_mw,node_wsgi_mw,node_proxy_headers toneMint
+class node_http_auto,node_httptools_proto,node_h11_proto,node_zttp_proto,node_zttp_h2,node_auto_zttp,node_flow_control,node_request_cycle toneRose
+class node_ws_auto,node_ws_sansio,node_wsproto_impl toneIndigo
+class node_multiprocess,node_process,node_basereload,node_watchfilesreload,node_statreload toneTeal
