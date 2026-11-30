@@ -1,0 +1,144 @@
+flowchart TD
+
+subgraph group_sansio["Sans-I/O core"]
+  node_protocol["Protocol<br/>[protocol.py]"]
+  node_parse_gen["parse&#40;&#41; coroutine<br/>[protocol.py]"]
+  node_recv_frame["recv_frame&#40;&#41;<br/>[protocol.py]"]
+  node_fail["fail&#40;&#41;<br/>[protocol.py]"]
+  node_streams["StreamReader<br/>[streams.py]"]
+end
+
+subgraph group_framing["Frame codec"]
+  node_frames["Frame dataclass<br/>[frames.py]"]
+  node_opcode["Opcode &amp; CloseCode<br/>[frames.py]"]
+  node_frame_parse["Frame.parse&#40;&#41;<br/>[frames.py]"]
+  node_frame_serialize["Frame.serialize&#40;&#41;<br/>[frames.py]"]
+  node_close["Close payload<br/>[frames.py]"]
+  node_utf8["is_utf8_fragment&#40;&#41;<br/>[frames.py]"]
+  node_speedups[("C apply_mask<br/>[speedups.c]")]
+  node_mask_py["apply_mask &#40;Python&#41;<br/>[utils.py]"]
+end
+
+subgraph group_http["Handshake &amp; HTTP"]
+  node_http11["Request &amp; Response<br/>[http11.py]"]
+  node_limits["HTTP limits<br/>[http11.py]"]
+  node_client_proto["ClientProtocol<br/>[client.py]"]
+  node_server_proto["ServerProtocol<br/>[server.py]"]
+  node_utils_keys["generate_key / accept_key<br/>[utils.py]"]
+  node_headers_parse["header negotiation<br/>[headers.py]"]
+end
+
+subgraph group_asyncio_impl["asyncio implementation"]
+  node_async_conn["Connection<br/>[connection.py]"]
+  node_async_connect{{"connect&#40;&#41;<br/>[client.py]"}}
+  node_async_serve{{"serve&#40;&#41; &amp; Server<br/>[server.py]"}}
+  node_keepalive["keepalive&#40;&#41;<br/>[connection.py]"]
+  node_assembler["Assembler<br/>[messages.py]"]
+  node_broadcast["broadcast&#40;&#41;<br/>[connection.py]"]
+  node_router["Router<br/>[router.py]"]
+end
+
+subgraph group_sync_impl["sync implementation"]
+  node_sync_conn["sync Connection<br/>[connection.py]"]
+  node_sync_connect{{"sync connect&#40;&#41;/reconnect&#40;&#41;<br/>[client.py]"}}
+  node_sync_serve{{"sync serve&#40;&#41;<br/>[server.py]"}}
+end
+
+subgraph group_extensions["Extensions"]
+  node_pmd["PerMessageDeflate"]
+  node_pmd_client["ClientPerMessageDeflateFactory"]
+  node_pmd_server["ServerPerMessageDeflateFactory"]
+end
+
+subgraph group_trio_impl["trio implementation"]
+  node_trio_conn["trio Connection<br/>[connection.py]"]
+end
+
+node_protocol -->|"steps generator"| node_parse_gen
+node_protocol -->|"dispatch"| node_recv_frame
+node_protocol -->|"feeds bytes"| node_streams
+node_parse_gen -->|"Frame.parse"| node_frame_parse
+node_parse_gen -->|"read_exact"| node_streams
+node_recv_frame -->|"on error"| node_fail
+node_recv_frame -->|"echo close"| node_close
+node_protocol -->|"validates"| node_opcode
+node_frame_parse -->|"enum check"| node_opcode
+node_frame_parse -->|"apply_mask"| node_speedups
+node_frame_parse -->|"fallback"| node_mask_py
+node_frame_parse -->|"close payloads"| node_close
+node_frame_serialize -->|"mask output"| node_speedups
+node_frames -->|"packing"| node_frame_serialize
+node_frames -->|"log decoding"| node_utf8
+node_client_proto -->|"extends"| node_protocol
+node_server_proto -->|"extends"| node_protocol
+node_client_proto -->|"builds Request"| node_http11
+node_server_proto -->|"parses Request"| node_http11
+node_client_proto -->|"generate_key"| node_utils_keys
+node_server_proto -->|"accept_key"| node_utils_keys
+node_client_proto -->|"offers"| node_headers_parse
+node_server_proto -->|"negotiates"| node_headers_parse
+node_http11 -->|"enforces"| node_limits
+node_client_proto -->|"extension offer"| node_pmd_client
+node_server_proto -->|"extension choice"| node_pmd_server
+node_async_connect -->|"creates"| node_async_conn
+node_async_serve -->|"creates"| node_async_conn
+node_async_conn -->|"drives"| node_protocol
+node_async_conn -->|"schedules"| node_keepalive
+node_async_conn -->|"messages"| node_assembler
+node_async_serve -->|"routes"| node_router
+node_broadcast -->|"fan-out"| node_async_conn
+node_async_connect -->|"await handshake"| node_async_conn
+node_sync_connect -->|"creates"| node_sync_conn
+node_sync_serve -->|"creates"| node_sync_conn
+node_sync_conn -->|"drives"| node_protocol
+node_sync_serve -->|"re-exports"| node_broadcast
+node_protocol -->|"decode/encode"| node_pmd
+node_trio_conn -->|"drives"| node_protocol
+
+click node_protocol "https://github.com/python-websockets/websockets/blob/main/src/websockets/protocol.py"
+click node_parse_gen "https://github.com/python-websockets/websockets/blob/main/src/websockets/protocol.py"
+click node_recv_frame "https://github.com/python-websockets/websockets/blob/main/src/websockets/protocol.py"
+click node_fail "https://github.com/python-websockets/websockets/blob/main/src/websockets/protocol.py"
+click node_streams "https://github.com/python-websockets/websockets/blob/main/src/websockets/streams.py"
+click node_frames "https://github.com/python-websockets/websockets/blob/main/src/websockets/frames.py"
+click node_opcode "https://github.com/python-websockets/websockets/blob/main/src/websockets/frames.py"
+click node_frame_parse "https://github.com/python-websockets/websockets/blob/main/src/websockets/frames.py"
+click node_frame_serialize "https://github.com/python-websockets/websockets/blob/main/src/websockets/frames.py"
+click node_close "https://github.com/python-websockets/websockets/blob/main/src/websockets/frames.py"
+click node_utf8 "https://github.com/python-websockets/websockets/blob/main/src/websockets/frames.py"
+click node_speedups "https://github.com/python-websockets/websockets/blob/main/src/websockets/speedups.c"
+click node_mask_py "https://github.com/python-websockets/websockets/blob/main/src/websockets/utils.py"
+click node_http11 "https://github.com/python-websockets/websockets/blob/main/src/websockets/http11.py"
+click node_limits "https://github.com/python-websockets/websockets/blob/main/src/websockets/http11.py"
+click node_client_proto "https://github.com/python-websockets/websockets/blob/main/src/websockets/client.py"
+click node_server_proto "https://github.com/python-websockets/websockets/blob/main/src/websockets/server.py"
+click node_utils_keys "https://github.com/python-websockets/websockets/blob/main/src/websockets/utils.py"
+click node_headers_parse "https://github.com/python-websockets/websockets/blob/main/src/websockets/headers.py"
+click node_async_conn "https://github.com/python-websockets/websockets/blob/main/src/websockets/asyncio/connection.py"
+click node_async_connect "https://github.com/python-websockets/websockets/blob/main/src/websockets/asyncio/client.py"
+click node_async_serve "https://github.com/python-websockets/websockets/blob/main/src/websockets/asyncio/server.py"
+click node_keepalive "https://github.com/python-websockets/websockets/blob/main/src/websockets/asyncio/connection.py"
+click node_assembler "https://github.com/python-websockets/websockets/blob/main/src/websockets/asyncio/messages.py"
+click node_broadcast "https://github.com/python-websockets/websockets/blob/main/src/websockets/asyncio/connection.py"
+click node_router "https://github.com/python-websockets/websockets/blob/main/src/websockets/asyncio/router.py"
+click node_sync_conn "https://github.com/python-websockets/websockets/blob/main/src/websockets/sync/connection.py"
+click node_sync_connect "https://github.com/python-websockets/websockets/blob/main/src/websockets/sync/client.py"
+click node_sync_serve "https://github.com/python-websockets/websockets/blob/main/src/websockets/sync/server.py"
+click node_pmd "https://github.com/python-websockets/websockets/blob/main/src/websockets/extensions/permessage_deflate.py"
+click node_pmd_client "https://github.com/python-websockets/websockets/blob/main/src/websockets/extensions/permessage_deflate.py"
+click node_pmd_server "https://github.com/python-websockets/websockets/blob/main/src/websockets/extensions/permessage_deflate.py"
+click node_trio_conn "https://github.com/python-websockets/websockets/blob/main/src/websockets/trio/connection.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_protocol,node_parse_gen,node_recv_frame,node_fail,node_streams,node_trio_conn toneBlue
+class node_frames,node_opcode,node_frame_parse,node_frame_serialize,node_close,node_utf8,node_speedups,node_mask_py toneAmber
+class node_http11,node_limits,node_client_proto,node_server_proto,node_utils_keys,node_headers_parse toneMint
+class node_async_conn,node_async_connect,node_async_serve,node_keepalive,node_assembler,node_broadcast,node_router toneRose
+class node_sync_conn,node_sync_connect,node_sync_serve toneIndigo
+class node_pmd,node_pmd_client,node_pmd_server toneTeal
