@@ -1,0 +1,150 @@
+flowchart TD
+
+subgraph group_g_api["Public API"]
+  node_api_entry["numexpr/__init__.py<br/>[__init__.py]"]
+  node_py_evaluate["evaluate / validate / re_evaluate<br/>[necompiler.py]"]
+  node_py_utils["utils.py<br/>[utils.py]"]
+end
+
+subgraph group_g_frontend["Compiler front-end"]
+  node_sanitize["_sanitize_expression&#40;&#41;<br/>[necompiler.py]"]
+  node_string_to_expr["stringToExpression&#40;&#41;<br/>[necompiler.py]"]
+  node_get_type["getType&#40;&#41;<br/>[necompiler.py]"]
+  node_precompile["_precompile&#40;&#41;<br/>[necompiler.py]"]
+  node_typecompile["typeCompileAst&#40;&#41; + sigPerms<br/>[necompiler.py]"]
+  node_cse["collapseDuplicateSubtrees&#40;&#41;<br/>[necompiler.py]"]
+  node_temp_opt["optimizeTemporariesAllocation&#40;&#41;<br/>[necompiler.py]"]
+  node_bytecode_emit["three-address to bytes<br/>[necompiler.py]"]
+end
+
+subgraph group_g_ast["Expression algebra"]
+  node_expr_algebra["E proxy<br/>[expressions.py]"]
+  node_node_classes["AST node classes<br/>[expressions.py]"]
+  node_binop_fold["binop&#40;&#41; constant folding<br/>[expressions.py]"]
+  node_pow_op["pow_op&#40;&#41; rewriting<br/>[expressions.py]"]
+  node_div_op["truediv_op&#40;&#41; rewriting<br/>[expressions.py]"]
+  node_functions_table["functions dict<br/>[expressions.py]"]
+end
+
+subgraph group_g_bytecode["Bytecode tables"]
+  node_opcodes_hpp["OPCODE X-macro table<br/>[opcodes.hpp]"]
+  node_reduction_gate["OP_REDUCTION = 124<br/>[opcodes.hpp]"]
+  node_functions_hpp["FUNC rows<br/>[functions.hpp]"]
+  node_op_enum["enum OpCodes + FuncXXCodes<br/>[interpreter.hpp]"]
+end
+
+subgraph group_g_vm["VM core"]
+  node_numexpr_obj["NumExprType<br/>[numexpr_object.cpp]"]
+  node_mem_layout["register file layout<br/>[numexpr_object.cpp]"]
+  node_run_vm["NumExpr_run&#40;&#41;<br/>[interpreter.cpp]"]
+  node_serial_engine["vm_engine_iter_task&#40;&#41;<br/>[interpreter.cpp]"]
+  node_parallel_engine["vm_engine_iter_parallel&#40;&#41;<br/>[interpreter.cpp]"]
+  node_jump_table["interp_body.cpp<br/>[interp_body.cpp]"]
+  node_string_ops["stringcmp / stringcontains<br/>[interpreter.cpp]"]
+end
+
+subgraph group_g_threads["Threading"]
+  node_th_worker["th_worker&#40;&#41;<br/>[module.cpp]"]
+  node_init_threads["init_threads&#40;&#41;<br/>[module.cpp]"]
+  node_set_nthreads["numexpr_set_nthreads&#40;&#41;<br/>[module.cpp]"]
+  node_barrier["count_threads barrier<br/>[module.cpp]"]
+  node_pthread_win["win32/pthread.c<br/>[pthread.c]"]
+end
+
+subgraph group_g_support["Config and utils"]
+  node_config_hpp["numexpr_config.hpp<br/>[numexpr_config.hpp]"]
+end
+
+node_api_entry -->|"re-exports evaluate"| node_py_evaluate
+node_api_entry -->|"import-time thread init"| node_py_utils
+node_py_evaluate -->|"guard before eval"| node_sanitize
+node_py_evaluate -->|"parse to nodes"| node_string_to_expr
+node_py_evaluate -->|"signature from arrays"| node_get_type
+node_sanitize -->|"validated AST"| node_string_to_expr
+node_sanitize -->|"call whitelist"| node_functions_table
+node_string_to_expr -->|"eval builds tree"| node_expr_algebra
+node_string_to_expr -->|"tree to lower"| node_precompile
+node_get_type -->|"input kinds"| node_precompile
+node_expr_algebra -->|"VariableNode leaves"| node_node_classes
+node_node_classes -->|"operators via binop&#40;&#41;"| node_binop_fold
+node_binop_fold -->|"shared OpNode factory"| node_pow_op
+node_binop_fold -->|"shared OpNode factory"| node_div_op
+node_functions_table -->|"FuncNode creation"| node_node_classes
+node_py_evaluate -->|"cached or fresh"| node_precompile
+node_precompile -->|"typed AST"| node_typecompile
+node_precompile -->|"alias duplicates"| node_cse
+node_cse -->|"reuse temporaries"| node_temp_opt
+node_temp_opt -->|"final registers"| node_bytecode_emit
+node_typecompile -->|"opcode lookup"| node_opcodes_hpp
+node_bytecode_emit -->|"opcode byte"| node_opcodes_hpp
+node_bytecode_emit -->|"interpreter.NumExpr&#40;...&#41;"| node_numexpr_obj
+node_opcodes_hpp -->|"X-macro expansion"| node_op_enum
+node_opcodes_hpp -->|"sentinel row"| node_reduction_gate
+node_reduction_gate -->|"last_opcode &gt; OP_REDUCTION"| node_run_vm
+node_functions_hpp -->|"func_*f kernels"| node_jump_table
+node_op_enum -->|"case constants"| node_jump_table
+node_numexpr_obj -->|"allocate registers"| node_mem_layout
+node_numexpr_obj -->|"tp_call"| node_run_vm
+node_run_vm -->|"nthreads == 1 or force_serial"| node_serial_engine
+node_run_vm -->|"fan out blocks"| node_parallel_engine
+node_serial_engine -->|"&#35;include interp_body.cpp"| node_jump_table
+node_parallel_engine -->|"workers expand same body"| node_jump_table
+node_parallel_engine -->|"init + finalize sync"| node_barrier
+node_th_worker -->|"meet before each job"| node_barrier
+node_init_threads -->|"pthread_create loop"| node_th_worker
+node_set_nthreads -->|"join then recreate"| node_init_threads
+node_run_vm -->|"restart pool after fork"| node_set_nthreads
+node_py_utils -->|"_init_num_threads"| node_set_nthreads
+node_set_nthreads -->|"MSVC fallback"| node_pthread_win
+node_init_threads -->|"MSVC fallback"| node_pthread_win
+node_th_worker -->|"block loop"| node_jump_table
+node_config_hpp -->|"BLOCK_SIZE1 = 1024"| node_serial_engine
+
+click node_api_entry "https://github.com/pydata/numexpr/blob/master/numexpr/__init__.py"
+click node_py_evaluate "https://github.com/pydata/numexpr/blob/master/numexpr/necompiler.py"
+click node_py_utils "https://github.com/pydata/numexpr/blob/master/numexpr/utils.py"
+click node_sanitize "https://github.com/pydata/numexpr/blob/master/numexpr/necompiler.py"
+click node_string_to_expr "https://github.com/pydata/numexpr/blob/master/numexpr/necompiler.py"
+click node_get_type "https://github.com/pydata/numexpr/blob/master/numexpr/necompiler.py"
+click node_precompile "https://github.com/pydata/numexpr/blob/master/numexpr/necompiler.py"
+click node_typecompile "https://github.com/pydata/numexpr/blob/master/numexpr/necompiler.py"
+click node_cse "https://github.com/pydata/numexpr/blob/master/numexpr/necompiler.py"
+click node_temp_opt "https://github.com/pydata/numexpr/blob/master/numexpr/necompiler.py"
+click node_bytecode_emit "https://github.com/pydata/numexpr/blob/master/numexpr/necompiler.py"
+click node_expr_algebra "https://github.com/pydata/numexpr/blob/master/numexpr/expressions.py"
+click node_node_classes "https://github.com/pydata/numexpr/blob/master/numexpr/expressions.py"
+click node_binop_fold "https://github.com/pydata/numexpr/blob/master/numexpr/expressions.py"
+click node_pow_op "https://github.com/pydata/numexpr/blob/master/numexpr/expressions.py"
+click node_div_op "https://github.com/pydata/numexpr/blob/master/numexpr/expressions.py"
+click node_functions_table "https://github.com/pydata/numexpr/blob/master/numexpr/expressions.py"
+click node_opcodes_hpp "https://github.com/pydata/numexpr/blob/master/numexpr/opcodes.hpp"
+click node_reduction_gate "https://github.com/pydata/numexpr/blob/master/numexpr/opcodes.hpp"
+click node_functions_hpp "https://github.com/pydata/numexpr/blob/master/numexpr/functions.hpp"
+click node_op_enum "https://github.com/pydata/numexpr/blob/master/numexpr/interpreter.hpp"
+click node_numexpr_obj "https://github.com/pydata/numexpr/blob/master/numexpr/numexpr_object.cpp"
+click node_mem_layout "https://github.com/pydata/numexpr/blob/master/numexpr/numexpr_object.cpp"
+click node_run_vm "https://github.com/pydata/numexpr/blob/master/numexpr/interpreter.cpp"
+click node_serial_engine "https://github.com/pydata/numexpr/blob/master/numexpr/interpreter.cpp"
+click node_parallel_engine "https://github.com/pydata/numexpr/blob/master/numexpr/interpreter.cpp"
+click node_jump_table "https://github.com/pydata/numexpr/blob/master/numexpr/interp_body.cpp"
+click node_string_ops "https://github.com/pydata/numexpr/blob/master/numexpr/interpreter.cpp"
+click node_th_worker "https://github.com/pydata/numexpr/blob/master/numexpr/module.cpp"
+click node_init_threads "https://github.com/pydata/numexpr/blob/master/numexpr/module.cpp"
+click node_set_nthreads "https://github.com/pydata/numexpr/blob/master/numexpr/module.cpp"
+click node_barrier "https://github.com/pydata/numexpr/blob/master/numexpr/module.cpp"
+click node_pthread_win "https://github.com/pydata/numexpr/blob/master/numexpr/win32/pthread.c"
+click node_config_hpp "https://github.com/pydata/numexpr/blob/master/numexpr/numexpr_config.hpp"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_api_entry,node_py_evaluate,node_py_utils,node_config_hpp toneBlue
+class node_sanitize,node_string_to_expr,node_get_type,node_precompile,node_typecompile,node_cse,node_temp_opt,node_bytecode_emit toneAmber
+class node_expr_algebra,node_node_classes,node_binop_fold,node_pow_op,node_div_op,node_functions_table toneMint
+class node_opcodes_hpp,node_reduction_gate,node_functions_hpp,node_op_enum toneRose
+class node_numexpr_obj,node_mem_layout,node_run_vm,node_serial_engine,node_parallel_engine,node_jump_table,node_string_ops toneIndigo
+class node_th_worker,node_init_threads,node_set_nthreads,node_barrier,node_pthread_win toneTeal
