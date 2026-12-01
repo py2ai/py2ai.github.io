@@ -1,0 +1,132 @@
+flowchart TD
+
+subgraph group_api["User-facing API"]
+  node_delayed["delayed&#40;&#41;<br/>[parallel.py]"]
+  node_parallel["Parallel<br/>[parallel.py]"]
+  node_backend_ctx["parallel_config / parallel_backend<br/>[parallel.py]"]
+  node_register_backend["register_parallel_backend<br/>[parallel.py]"]
+  node_effective_n_jobs["effective_n_jobs<br/>[parallel.py]"]
+end
+
+subgraph group_sched["Dispatch Loop"]
+  node_dispatch_one_batch["dispatch_one_batch<br/>[parallel.py]"]
+  node_batched_calls["BatchedCalls<br/>[parallel.py]"]
+  node_dispatch["_dispatch<br/>[parallel.py]"]
+  node_batch_callback["BatchCompletionCallBack<br/>[parallel.py]"]
+  node_retrieve["_retrieve<br/>[parallel.py]"]
+end
+
+subgraph group_backends["Execution Backends"]
+  node_backend_base["ParallelBackendBase"]
+  node_auto_batch["AutoBatchingMixin"]
+  node_pool_mixin["PoolManagerMixin"]
+  node_sequential["SequentialBackend"]
+  node_threading["ThreadingBackend"]
+  node_multiprocessing["MultiprocessingBackend"]
+  node_loky_backend["LokyBackend"]
+end
+
+subgraph group_transport["Process Transport"]
+  node_executor["MemmappingExecutor<br/>[executor.py]"]
+  node_reusable["_ReusablePoolExecutor"]
+  node_memmap_reducer["ArrayMemmapForwardReducer"]
+  node_temp_manager["TemporaryResourcesManager"]
+  node_resource_tracker["resource_tracker"]
+end
+
+subgraph group_ser["Serialization"]
+  node_np_pickler["NumpyPickler<br/>[numpy_pickle.py]"]
+  node_np_unpickler["NumpyUnpickler<br/>[numpy_pickle.py]"]
+  node_array_wrapper["NumpyArrayWrapper<br/>[numpy_pickle.py]"]
+  node_compressor["compressor registry<br/>[compressor.py]"]
+end
+
+subgraph group_cache["Memoization"]
+  node_memory["Memory<br/>[memory.py]"]
+  node_cache["Memory.cache<br/>[memory.py]"]
+  node_memorized_func["MemorizedFunc<br/>[memory.py]"]
+  node_memorized_result["MemorizedResult<br/>[memory.py]"]
+  node_hasher["Hasher / NumpyHasher<br/>[hashing.py]"]
+  node_fs_store["FileSystemStoreBackend<br/>[_store_backends.py]"]
+end
+
+node_backend_ctx -->|"pins n_jobs + backend"| node_parallel
+node_register_backend -->|"fills backend registry"| node_backend_ctx
+node_delayed -->|"queues job tuples"| node_parallel
+node_parallel -->|"resolves worker count"| node_effective_n_jobs
+node_parallel -->|"dispatch loop"| node_dispatch_one_batch
+node_dispatch_one_batch -->|"wraps batch"| node_batched_calls
+node_dispatch_one_batch -->|"submit"| node_dispatch
+node_dispatch -->|"apply_async&#40;batch&#41;"| node_backend_base
+node_batch_callback -->|"batch_completed EWMA"| node_auto_batch
+node_parallel -->|"collect results"| node_retrieve
+node_backend_base -->|"mixin"| node_auto_batch
+node_backend_base -->|"mixin"| node_pool_mixin
+node_backend_base -->|"trivial impl"| node_sequential
+node_pool_mixin -->|"manages thread pool"| node_threading
+node_pool_mixin -->|"manages mp.Pool"| node_multiprocessing
+node_auto_batch -->|"batch_size=auto"| node_multiprocessing
+node_auto_batch -->|"batch_size=auto"| node_loky_backend
+node_loky_backend -->|"get_memmapping_executor"| node_executor
+node_executor -->|"get_reusable_executor"| node_reusable
+node_executor -->|"get_memmapping_reducers"| node_memmap_reducer
+node_executor -->|"temp folder context"| node_temp_manager
+node_temp_manager -->|"cleanup finalizers"| node_resource_tracker
+node_memmap_reducer -->|"register shared files"| node_resource_tracker
+node_memory -->|"decorator factory"| node_cache
+node_cache -->|"returns MemorizedFunc"| node_memorized_func
+node_memorized_func -->|"hashing.hash on args"| node_hasher
+node_memorized_func -->|"load/dump results"| node_fs_store
+node_memorized_func -->|"call_and_shelve"| node_memorized_result
+node_fs_store -->|"numpy_pickle.dump"| node_np_pickler
+node_fs_store -->|"numpy_pickle.load"| node_np_unpickler
+node_np_pickler -->|"raw bytes + padding"| node_array_wrapper
+node_np_unpickler -->|"rebuild from metadata"| node_array_wrapper
+node_np_pickler -->|"compress= passthrough"| node_compressor
+
+click node_delayed "https://github.com/joblib/joblib/blob/main/joblib/parallel.py"
+click node_parallel "https://github.com/joblib/joblib/blob/main/joblib/parallel.py"
+click node_backend_ctx "https://github.com/joblib/joblib/blob/main/joblib/parallel.py"
+click node_register_backend "https://github.com/joblib/joblib/blob/main/joblib/parallel.py"
+click node_effective_n_jobs "https://github.com/joblib/joblib/blob/main/joblib/parallel.py"
+click node_dispatch_one_batch "https://github.com/joblib/joblib/blob/main/joblib/parallel.py"
+click node_batched_calls "https://github.com/joblib/joblib/blob/main/joblib/parallel.py"
+click node_dispatch "https://github.com/joblib/joblib/blob/main/joblib/parallel.py"
+click node_batch_callback "https://github.com/joblib/joblib/blob/main/joblib/parallel.py"
+click node_retrieve "https://github.com/joblib/joblib/blob/main/joblib/parallel.py"
+click node_backend_base "https://github.com/joblib/joblib/blob/main/joblib/_parallel_backends.py"
+click node_auto_batch "https://github.com/joblib/joblib/blob/main/joblib/_parallel_backends.py"
+click node_pool_mixin "https://github.com/joblib/joblib/blob/main/joblib/_parallel_backends.py"
+click node_sequential "https://github.com/joblib/joblib/blob/main/joblib/_parallel_backends.py"
+click node_threading "https://github.com/joblib/joblib/blob/main/joblib/_parallel_backends.py"
+click node_multiprocessing "https://github.com/joblib/joblib/blob/main/joblib/_parallel_backends.py"
+click node_loky_backend "https://github.com/joblib/joblib/blob/main/joblib/_parallel_backends.py"
+click node_executor "https://github.com/joblib/joblib/blob/main/joblib/executor.py"
+click node_reusable "https://github.com/joblib/joblib/blob/main/joblib/externals/loky/reusable_executor.py"
+click node_memmap_reducer "https://github.com/joblib/joblib/blob/main/joblib/_memmapping_reducer.py"
+click node_temp_manager "https://github.com/joblib/joblib/blob/main/joblib/_memmapping_reducer.py"
+click node_resource_tracker "https://github.com/joblib/joblib/blob/main/joblib/externals/loky/backend/resource_tracker.py"
+click node_np_pickler "https://github.com/joblib/joblib/blob/main/joblib/numpy_pickle.py"
+click node_np_unpickler "https://github.com/joblib/joblib/blob/main/joblib/numpy_pickle.py"
+click node_array_wrapper "https://github.com/joblib/joblib/blob/main/joblib/numpy_pickle.py"
+click node_compressor "https://github.com/joblib/joblib/blob/main/joblib/compressor.py"
+click node_memory "https://github.com/joblib/joblib/blob/main/joblib/memory.py"
+click node_cache "https://github.com/joblib/joblib/blob/main/joblib/memory.py"
+click node_memorized_func "https://github.com/joblib/joblib/blob/main/joblib/memory.py"
+click node_memorized_result "https://github.com/joblib/joblib/blob/main/joblib/memory.py"
+click node_hasher "https://github.com/joblib/joblib/blob/main/joblib/hashing.py"
+click node_fs_store "https://github.com/joblib/joblib/blob/main/joblib/_store_backends.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_delayed,node_parallel,node_backend_ctx,node_register_backend,node_effective_n_jobs toneBlue
+class node_dispatch_one_batch,node_batched_calls,node_dispatch,node_batch_callback,node_retrieve toneAmber
+class node_backend_base,node_auto_batch,node_pool_mixin,node_sequential,node_threading,node_multiprocessing,node_loky_backend toneMint
+class node_executor,node_reusable,node_memmap_reducer,node_temp_manager,node_resource_tracker toneRose
+class node_np_pickler,node_np_unpickler,node_array_wrapper,node_compressor toneIndigo
+class node_memory,node_cache,node_memorized_func,node_memorized_result,node_hasher,node_fs_store toneTeal
