@@ -1,0 +1,143 @@
+flowchart TD
+
+subgraph group_entry["Entry &amp; Guest Mode"]
+  node_run_fn["run&#40;&#41;<br/>[_run.py]"]
+  node_unrolled_run["unrolled_run<br/>[_run.py]"]
+  node_start_guest_run["start_guest_run<br/>[_run.py]"]
+  node_entry_queue["EntryQueue / TrioToken<br/>[_entry_queue.py]"]
+end
+
+subgraph group_scheduler["Scheduler Core"]
+  node_runner["Runner<br/>[_run.py]"]
+  node_run_context["GLOBAL_RUN_CONTEXT<br/>[_run_context.py]"]
+  node_task_obj["Task<br/>[_run.py]"]
+  node_nursery["Nursery<br/>[_run.py]"]
+  node_cancel_scope["CancelScope<br/>[_run.py]"]
+  node_checkpoint_fn["checkpoint&#40;&#41;<br/>[_run.py]"]
+  node_parking_lot["ParkingLot<br/>[_parking_lot.py]"]
+  node_ki_manager["KIManager<br/>[_ki.py]"]
+end
+
+subgraph group_io["IO Backends"]
+  node_io_epoll["EpollIOManager<br/>[_io_epoll.py]"]
+  node_io_kqueue["KqueueIOManager<br/>[_io_kqueue.py]"]
+  node_io_windows["WindowsIOManager<br/>[_io_windows.py]"]
+  node_wakeup["WakeupSocketpair"]
+  node_mock_clock["MockClock<br/>[_mock_clock.py]"]
+end
+
+subgraph group_threads["Threads &amp; Signals"]
+  node_thread_cache["ThreadCache<br/>[_thread_cache.py]"]
+  node_to_thread["to_thread_run_sync<br/>[_threads.py]"]
+  node_from_thread["from_thread_run / _run_sync<br/>[_threads.py]"]
+  node_signals_mod["open_signal_receiver<br/>[_signals.py]"]
+end
+
+subgraph group_sync["Sync Primitives &amp; Channels"]
+  node_event["Event<br/>[_sync.py]"]
+  node_capacity_limiter["CapacityLimiter<br/>[_sync.py]"]
+  node_semaphore["Semaphore<br/>[_sync.py]"]
+  node_lock["Lock / StrictFIFOLock<br/>[_sync.py]"]
+  node_condition["Condition<br/>[_sync.py]"]
+  node_memory_channel["open_memory_channel<br/>[_channel.py]"]
+end
+
+subgraph group_net["Sockets, Subprocess &amp; Helpers"]
+  node_abc_mod["AsyncResource &amp; stream ABCs<br/>[_abc.py]"]
+  node_socket_stream["SocketStream / SocketListener"]
+  node_socket_api["trio.socket<br/>[_socket.py]"]
+  node_open_tcp["open_tcp_stream"]
+  node_serve["serve_listeners / serve_tcp"]
+  node_subprocess_mod["Process / run_process<br/>[_subprocess.py]"]
+  node_path_mod["Path<br/>[_path.py]"]
+end
+
+node_run_fn -->|"drives generator"| node_unrolled_run
+node_run_fn -->|"external callbacks"| node_entry_queue
+node_start_guest_run -.->|"guest ticks"| node_runner
+node_unrolled_run -->|"scheduling steps"| node_runner
+node_runner -->|"installed as GLOBAL_RUN_CONTEXT"| node_run_context
+node_runner -->|"runq: deque&#91;Task&#93;"| node_task_obj
+node_runner -->|"get_events &#40;Linux&#41;"| node_io_epoll
+node_runner -->|"get_events &#40;BSD/macOS&#41;"| node_io_kqueue
+node_runner -->|"get_events &#40;Windows&#41;"| node_io_windows
+node_runner -.->|"autojump when idle"| node_mock_clock
+node_runner -.->|"pending KI delivery"| node_ki_manager
+node_entry_queue -.->|"run_sync_soon"| node_runner
+node_nursery -->|"spawn_impl via start_soon"| node_task_obj
+node_nursery -.->|"internal wait scope"| node_cancel_scope
+node_cancel_scope -->|"deadline heap"| node_runner
+node_checkpoint_fn -->|"schedule point"| node_runner
+node_checkpoint_fn -.->|"effectively_cancelled"| node_cancel_scope
+node_checkpoint_fn -.->|"_cancel_points += 1"| node_task_obj
+node_io_epoll -.->|"force_wakeup"| node_wakeup
+node_io_kqueue -.->|"force_wakeup"| node_wakeup
+node_io_windows -.->|"wakeup thread"| node_wakeup
+node_to_thread -->|"start_thread_soon"| node_thread_cache
+node_thread_cache -.->|"worker wakeups"| node_runner
+node_from_thread -.->|"cross-thread calls"| node_entry_queue
+node_to_thread -->|"default 40 tokens"| node_capacity_limiter
+node_signals_mod -.->|"signal wakeups"| node_wakeup
+node_capacity_limiter -.->|"borrower waiters"| node_parking_lot
+node_semaphore -.->|"count waiters"| node_parking_lot
+node_lock -.->|"FIFO waiters"| node_parking_lot
+node_condition -->|"notify pairs"| node_lock
+node_memory_channel -.->|"blocked ends"| node_parking_lot
+node_event -.->|"set&#40;&#41; reschedules"| node_runner
+node_socket_stream -.->|"implements streams"| node_abc_mod
+node_socket_stream -->|"non-blocking sockets"| node_socket_api
+node_socket_api -.->|"wait_task_rescheduled"| node_runner
+node_open_tcp -->|"races addresses"| node_socket_stream
+node_serve -->|"handler per stream"| node_socket_stream
+node_serve -.->|"Listener interface"| node_abc_mod
+node_subprocess_mod -.->|"waitid threads"| node_thread_cache
+node_path_mod -.->|"run_sync offload"| node_to_thread
+
+click node_run_fn "https://github.com/python-trio/trio/blob/main/src/trio/_core/_run.py"
+click node_unrolled_run "https://github.com/python-trio/trio/blob/main/src/trio/_core/_run.py"
+click node_start_guest_run "https://github.com/python-trio/trio/blob/main/src/trio/_core/_run.py"
+click node_entry_queue "https://github.com/python-trio/trio/blob/main/src/trio/_core/_entry_queue.py"
+click node_runner "https://github.com/python-trio/trio/blob/main/src/trio/_core/_run.py"
+click node_run_context "https://github.com/python-trio/trio/blob/main/src/trio/_core/_run_context.py"
+click node_task_obj "https://github.com/python-trio/trio/blob/main/src/trio/_core/_run.py"
+click node_nursery "https://github.com/python-trio/trio/blob/main/src/trio/_core/_run.py"
+click node_cancel_scope "https://github.com/python-trio/trio/blob/main/src/trio/_core/_run.py"
+click node_checkpoint_fn "https://github.com/python-trio/trio/blob/main/src/trio/_core/_run.py"
+click node_parking_lot "https://github.com/python-trio/trio/blob/main/src/trio/_core/_parking_lot.py"
+click node_ki_manager "https://github.com/python-trio/trio/blob/main/src/trio/_core/_ki.py"
+click node_io_epoll "https://github.com/python-trio/trio/blob/main/src/trio/_core/_io_epoll.py"
+click node_io_kqueue "https://github.com/python-trio/trio/blob/main/src/trio/_core/_io_kqueue.py"
+click node_io_windows "https://github.com/python-trio/trio/blob/main/src/trio/_core/_io_windows.py"
+click node_wakeup "https://github.com/python-trio/trio/blob/main/src/trio/_core/_wakeup_socketpair.py"
+click node_mock_clock "https://github.com/python-trio/trio/blob/main/src/trio/_core/_mock_clock.py"
+click node_thread_cache "https://github.com/python-trio/trio/blob/main/src/trio/_core/_thread_cache.py"
+click node_to_thread "https://github.com/python-trio/trio/blob/main/src/trio/_threads.py"
+click node_from_thread "https://github.com/python-trio/trio/blob/main/src/trio/_threads.py"
+click node_signals_mod "https://github.com/python-trio/trio/blob/main/src/trio/_signals.py"
+click node_event "https://github.com/python-trio/trio/blob/main/src/trio/_sync.py"
+click node_capacity_limiter "https://github.com/python-trio/trio/blob/main/src/trio/_sync.py"
+click node_semaphore "https://github.com/python-trio/trio/blob/main/src/trio/_sync.py"
+click node_lock "https://github.com/python-trio/trio/blob/main/src/trio/_sync.py"
+click node_condition "https://github.com/python-trio/trio/blob/main/src/trio/_sync.py"
+click node_memory_channel "https://github.com/python-trio/trio/blob/main/src/trio/_channel.py"
+click node_abc_mod "https://github.com/python-trio/trio/blob/main/src/trio/_abc.py"
+click node_socket_stream "https://github.com/python-trio/trio/blob/main/src/trio/_highlevel_socket.py"
+click node_socket_api "https://github.com/python-trio/trio/blob/main/src/trio/_socket.py"
+click node_open_tcp "https://github.com/python-trio/trio/blob/main/src/trio/_highlevel_open_tcp_stream.py"
+click node_serve "https://github.com/python-trio/trio/blob/main/src/trio/_highlevel_serve_listeners.py"
+click node_subprocess_mod "https://github.com/python-trio/trio/blob/main/src/trio/_subprocess.py"
+click node_path_mod "https://github.com/python-trio/trio/blob/main/src/trio/_path.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_run_fn,node_unrolled_run,node_start_guest_run,node_entry_queue toneBlue
+class node_runner,node_run_context,node_task_obj,node_nursery,node_cancel_scope,node_checkpoint_fn,node_parking_lot,node_ki_manager toneAmber
+class node_io_epoll,node_io_kqueue,node_io_windows,node_wakeup,node_mock_clock toneMint
+class node_thread_cache,node_to_thread,node_from_thread,node_signals_mod toneRose
+class node_event,node_capacity_limiter,node_semaphore,node_lock,node_condition,node_memory_channel toneIndigo
+class node_abc_mod,node_socket_stream,node_socket_api,node_open_tcp,node_serve,node_subprocess_mod,node_path_mod toneTeal
