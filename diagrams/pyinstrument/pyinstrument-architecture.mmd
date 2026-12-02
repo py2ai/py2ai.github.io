@@ -1,0 +1,144 @@
+flowchart TD
+
+subgraph group_entry["Entry Points"]
+  node_cli["main&#40;&#41;<br/>[__main__.py]"]
+  node_cli_render_options["compute_render_options<br/>[__main__.py]"]
+  node_cli_report_storage["--load-prev reports<br/>[__main__.py]"]
+  node_magic["PyinstrumentMagic<br/>[magic.py]"]
+  node_magic_transformer["AST transformer<br/>[magic.py]"]
+  node_middleware["ProfilerMiddleware<br/>[middleware.py]"]
+  node_context_manager["pyinstrument.profile&#40;&#41;<br/>[context_manager.py]"]
+end
+
+subgraph group_core["Profiler Core"]
+  node_profiler["Profiler<br/>[profiler.py]"]
+  node_active_session["ActiveProfilerSession<br/>[profiler.py]"]
+  node_stack_sampler["StackSampler<br/>[stack_sampler.py]"]
+  node_build_call_stack["build_call_stack<br/>[stack_sampler.py]"]
+  node_async_state["AsyncState<br/>[stack_sampler.py]"]
+end
+
+subgraph group_capture["Low-Level Capture"]
+  node_stat_profile["setstatprofile<br/>[stat_profile.c]"]
+  node_profile_cb["profile&#40;&#41; callback<br/>[stat_profile.c]"]
+  node_profiler_state["ProfilerState struct<br/>[stat_profile.c]"]
+  node_get_frame_info_c["get_frame_info &#40;C&#41;<br/>[stat_profile.c]"]
+  node_floatclock["pyi_floatclock<br/>[pyi_floatclock.c]"]
+  node_timing_thread["pyi_timing_thread"]
+  node_stat_profile_python["stat_profile_python"]
+end
+
+subgraph group_model["Session &amp; Frames"]
+  node_session["Session<br/>[session.py]"]
+  node_resample["Session.resample<br/>[session.py]"]
+  node_frame_ops["build_frame_tree<br/>[frame_ops.py]"]
+  node_frame["Frame<br/>[frame.py]"]
+  node_frame_group["FrameGroup<br/>[frame.py]"]
+  node_frame_info["attribute markers<br/>[frame_info.py]"]
+end
+
+subgraph group_shape["Frame Shaping"]
+  node_processors["8 processors<br/>[processors.py]"]
+  node_aggregate["aggregate_repeated_calls<br/>[processors.py]"]
+  node_hide_group["group_library_frames<br/>[processors.py]"]
+  node_preprocess["FrameRenderer.preprocess<br/>[base.py]"]
+end
+
+subgraph group_render["Renderers"]
+  node_renderers["renderer registry<br/>[__init__.py]"]
+  node_console["ConsoleRenderer<br/>[console.py]"]
+  node_html["HTMLRenderer<br/>[html.py]"]
+  node_json_for_html["JSONForHTMLRenderer<br/>[html.py]"]
+  node_app_js["app.js web app<br/>[app.js]"]
+end
+
+node_cli -->|"renderer options"| node_cli_render_options
+node_cli -->|"Profiler&#40;async_mode='disabled'&#41;"| node_profiler
+node_cli -->|"save .pyisession"| node_cli_report_storage
+node_cli_report_storage -->|"Session.save/load"| node_session
+node_magic -->|"installs on ip.ast_transformers"| node_magic_transformer
+node_magic_transformer -->|"start&#40;&#41;/stop&#40;&#41;"| node_profiler
+node_magic -->|"reuses option parser"| node_cli_render_options
+node_middleware -->|"start&#40;&#41; on request"| node_profiler
+node_context_manager -->|"ProfileContext start/stop"| node_profiler
+node_profiler -->|"appends frame_records"| node_active_session
+node_profiler -->|"subscribe&#40;desired_interval&#41;"| node_stack_sampler
+node_stack_sampler -->|"leaf-to-root identifiers"| node_build_call_stack
+node_stack_sampler -->|"tracks context"| node_async_state
+node_stack_sampler -->|"setstatprofile&#40;target, interval&#41;"| node_stat_profile
+node_stat_profile -->|"PyEval_SetProfile&#40;profile&#41;"| node_profile_cb
+node_stat_profile -->|"allocates state"| node_profiler_state
+node_profile_cb -->|"coroutine returns push info"| node_get_frame_info_c
+node_profile_cb -->|"WHAT_CONTEXT_CHANGED event"| node_async_state
+node_profiler_state -->|"now"| node_floatclock
+node_profiler_state -->|"walltime_thread"| node_timing_thread
+node_build_call_stack -->|"NUL + &#92;x01 attr encoding"| node_frame_info
+node_get_frame_info_c -->|"c/l/h attributes"| node_frame_info
+node_stat_profile_python -->|"prototypes the C API"| node_stat_profile
+node_profiler -->|"Session&#40;frame_records&#41;"| node_session
+node_session -->|"root_frame&#40;&#41;"| node_frame_ops
+node_frame_ops -->|"creates nodes"| node_frame
+node_frame -->|"group link"| node_frame_group
+node_frame_ops -->|"remove_frame_from_groups"| node_frame_group
+node_renderers -->|"FrameRenderer base"| node_preprocess
+node_preprocess -->|"runs chain"| node_processors
+node_preprocess -->|"session.root_frame&#40;&#41;"| node_session
+node_aggregate -->|"combine_repeated_children"| node_frame
+node_hide_group -->|"folds library frames"| node_frame_group
+node_console -->|"render&#40;session&#41;"| node_preprocess
+node_html -->|"&gt;100k samples"| node_resample
+node_resample -->|"coarser Session"| node_session
+node_html -->|"session JSON"| node_json_for_html
+node_json_for_html -->|"frame_tree JSON"| node_preprocess
+node_html -->|"embeds app.js/css"| node_app_js
+node_renderers -->|"text default"| node_console
+node_renderers -->|"-r html"| node_html
+
+click node_cli "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/__main__.py"
+click node_cli_render_options "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/__main__.py"
+click node_cli_report_storage "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/__main__.py"
+click node_magic "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/magic/magic.py"
+click node_magic_transformer "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/magic/magic.py"
+click node_middleware "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/middleware.py"
+click node_context_manager "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/context_manager.py"
+click node_profiler "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/profiler.py"
+click node_active_session "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/profiler.py"
+click node_stack_sampler "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/stack_sampler.py"
+click node_build_call_stack "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/stack_sampler.py"
+click node_async_state "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/stack_sampler.py"
+click node_stat_profile "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/low_level/stat_profile.c"
+click node_profile_cb "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/low_level/stat_profile.c"
+click node_profiler_state "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/low_level/stat_profile.c"
+click node_get_frame_info_c "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/low_level/stat_profile.c"
+click node_floatclock "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/low_level/pyi_floatclock.c"
+click node_timing_thread "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/low_level/pyi_timing_thread.c"
+click node_stat_profile_python "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/low_level/stat_profile_python.py"
+click node_session "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/session.py"
+click node_resample "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/session.py"
+click node_frame_ops "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/frame_ops.py"
+click node_frame "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/frame.py"
+click node_frame_group "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/frame.py"
+click node_frame_info "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/frame_info.py"
+click node_processors "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/processors.py"
+click node_aggregate "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/processors.py"
+click node_hide_group "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/processors.py"
+click node_preprocess "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/renderers/base.py"
+click node_renderers "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/renderers/__init__.py"
+click node_console "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/renderers/console.py"
+click node_html "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/renderers/html.py"
+click node_json_for_html "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/renderers/html.py"
+click node_app_js "https://github.com/joerick/pyinstrument/blob/main/pyinstrument/renderers/html_resources/app.js"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cli,node_cli_render_options,node_cli_report_storage,node_magic,node_magic_transformer,node_middleware,node_context_manager toneBlue
+class node_profiler,node_active_session,node_stack_sampler,node_build_call_stack,node_async_state toneAmber
+class node_stat_profile,node_profile_cb,node_profiler_state,node_get_frame_info_c,node_floatclock,node_timing_thread,node_stat_profile_python toneMint
+class node_session,node_resample,node_frame_ops,node_frame,node_frame_group,node_frame_info toneRose
+class node_processors,node_aggregate,node_hide_group,node_preprocess toneIndigo
+class node_renderers,node_console,node_html,node_json_for_html,node_app_js toneTeal
