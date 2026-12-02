@@ -1,0 +1,145 @@
+flowchart TD
+
+subgraph group_g_api["Python API Layer"]
+  node_api_run["uvloop.run&#40;&#41;<br/>[__init__.py]"]
+  node_api_loop_cls["class Loop&#40;__BaseLoop&#41;<br/>[__init__.py]"]
+  node_api_policy["install&#40;&#41; / EventLoopPolicy<br/>[__init__.py]"]
+end
+
+subgraph group_g_loop["Loop Core"]
+  node_loop_class["cdef class Loop<br/>[loop.pyx]"]
+  node_loop_cinit["__cinit__: uv_loop_init<br/>[loop.pyx]"]
+  node_loop_run["run_forever / _run -&gt; uv_run<br/>[loop.pyx]"]
+  node_loop_wake["_on_wake / _on_idle<br/>[loop.pyx]"]
+  node_loop_sockets["sock_recv / sock_sendall / sock_accept<br/>[loop.pyx]"]
+end
+
+subgraph group_g_sched["Callback Scheduling"]
+  node_loop_call_soon["call_soon / call_soon_threadsafe<br/>[loop.pyx]"]
+  node_loop_call_later["call_later<br/>[loop.pyx]"]
+  node_loop_call_at["call_at<br/>[loop.pyx]"]
+  node_cb_handle["Handle<br/>[cbhandles.pyx]"]
+  node_cb_timerhandle["TimerHandle<br/>[cbhandles.pyx]"]
+end
+
+subgraph group_g_handles["libuv Handle Wrappers"]
+  node_uv_handle["UVHandle<br/>[handle.pyx]"]
+  node_uv_request["UVRequest<br/>[request.pyx]"]
+  node_uv_async["UVAsync<br/>[async_.pyx]"]
+  node_uv_idle["UVIdle<br/>[idle.pyx]"]
+  node_uv_check["UVCheck<br/>[check.pyx]"]
+  node_uv_timer["UVTimer<br/>[timer.pyx]"]
+  node_uv_poll["UVPoll<br/>[poll.pyx]"]
+end
+
+subgraph group_g_transport["Transports &amp; TLS"]
+  node_uv_base["UVBaseTransport&#40;UVSocketHandle&#41;<br/>[basetransport.pyx]"]
+  node_uv_stream["UVStream + _StreamWriteContext<br/>[stream.pyx]"]
+  node_uv_tcp["TCPServer / TCPTransport<br/>[tcp.pyx]"]
+  node_stream_server["UVStreamServer<br/>[streamserver.pyx]"]
+  node_ssl_proto["SSLProtocol<br/>[sslproto.pyx]"]
+  node_ssl_app["_SSLProtocolTransport<br/>[sslproto.pyx]"]
+end
+
+subgraph group_g_net["DNS &amp; Serving"]
+  node_server_cls["cdef class Server<br/>[server.pyx]"]
+  node_dns_addrinfo["AddrInfoRequest<br/>[dns.pyx]"]
+  node_dns_cache["sockaddrs cache<br/>[dns.pyx]"]
+  node_dns_lru["LruCache<br/>[lru.pyx]"]
+end
+
+subgraph group_g_build["Build Glue"]
+  node_inc_uv["uv.pxd extern block<br/>[uv.pxd]"]
+  node_consts["consts.pxi<br/>[consts.pxi]"]
+  node_setup_ext["Extension&#40;'uvloop.loop'&#41;<br/>[setup.py]"]
+  node_setup_libuv["build_libuv&#40;&#41;<br/>[setup.py]"]
+end
+
+node_api_run -->|"loop_factory=new_event_loop"| node_api_loop_cls
+node_api_run -->|"runs coroutine on Cython Loop"| node_loop_class
+node_api_loop_cls -->|"inherits"| node_loop_class
+node_api_policy -->|"policy builds uvloop.Loop"| node_loop_class
+node_api_run -->|"run_until_complete enters _run"| node_loop_run
+node_loop_class -->|"ctor allocates uv_loop_t"| node_loop_cinit
+node_loop_cinit -->|"layouts from uv.h declarations"| node_inc_uv
+node_loop_run -->|"starts idle handler each pass"| node_loop_wake
+node_loop_wake -->|"pops Handle and calls _run&#40;&#41;"| node_cb_handle
+node_loop_call_soon -->|"wraps callback in Handle"| node_cb_handle
+node_loop_call_soon -->|"handler_async.send&#40;&#41; wakes uv_run"| node_uv_async
+node_uv_async -->|"async cb fires _on_wake"| node_loop_wake
+node_loop_call_later -->|"uv_timer_start&#40;ms&#41;"| node_uv_timer
+node_loop_call_at -->|"when - time&#40;&#41;"| node_loop_call_later
+node_loop_sockets -->|"polls fd readiness"| node_uv_poll
+node_uv_handle -->|"inherits"| node_uv_async
+node_uv_handle -->|"inherits"| node_uv_idle
+node_uv_handle -->|"inherits"| node_uv_check
+node_uv_handle -->|"inherits"| node_uv_timer
+node_uv_handle -->|"inherits"| node_uv_poll
+node_uv_handle -->|"UVSocketHandle base"| node_uv_base
+node_uv_request -->|"uv_req_t structs"| node_inc_uv
+node_uv_base -->|"UVStream extends"| node_uv_stream
+node_uv_stream -->|"TCPTransport extends UVStream"| node_uv_tcp
+node_stream_server -->|"TCPServer extends UVStreamServer"| node_uv_tcp
+node_stream_server -->|"accept&#40;&#41; creates UVStream"| node_uv_stream
+node_ssl_proto -->|"drives raw stream transport"| node_uv_stream
+node_ssl_app -->|"delegates to SSLProtocol"| node_ssl_proto
+node_loop_class -->|"create_connection&#40;ssl=...&#41;"| node_ssl_proto
+node_server_cls -->|"aggregates listeners"| node_stream_server
+node_loop_class -->|"create_server returns Server"| node_server_cls
+node_loop_class -->|"loop.getaddrinfo&#40;&#41;"| node_dns_addrinfo
+node_dns_addrinfo -->|"extends UVRequest"| node_uv_request
+node_dns_addrinfo -->|"caches pyaddr-&gt;sockaddr"| node_dns_cache
+node_dns_cache -->|"built on LruCache&#40;2048&#41;"| node_dns_lru
+node_setup_ext -->|"cythonizes loop.pyx"| node_loop_class
+node_setup_ext -->|"links libuv.a"| node_setup_libuv
+node_consts -->|"recv buffer + high-water marks"| node_uv_stream
+node_consts -->|"SSL handshake timeout 60s"| node_ssl_proto
+
+click node_api_run "https://github.com/MagicStack/uvloop/blob/master/uvloop/__init__.py"
+click node_api_loop_cls "https://github.com/MagicStack/uvloop/blob/master/uvloop/__init__.py"
+click node_api_policy "https://github.com/MagicStack/uvloop/blob/master/uvloop/__init__.py"
+click node_loop_class "https://github.com/MagicStack/uvloop/blob/master/uvloop/loop.pyx"
+click node_loop_cinit "https://github.com/MagicStack/uvloop/blob/master/uvloop/loop.pyx"
+click node_loop_run "https://github.com/MagicStack/uvloop/blob/master/uvloop/loop.pyx"
+click node_loop_wake "https://github.com/MagicStack/uvloop/blob/master/uvloop/loop.pyx"
+click node_loop_sockets "https://github.com/MagicStack/uvloop/blob/master/uvloop/loop.pyx"
+click node_loop_call_soon "https://github.com/MagicStack/uvloop/blob/master/uvloop/loop.pyx"
+click node_loop_call_later "https://github.com/MagicStack/uvloop/blob/master/uvloop/loop.pyx"
+click node_loop_call_at "https://github.com/MagicStack/uvloop/blob/master/uvloop/loop.pyx"
+click node_cb_handle "https://github.com/MagicStack/uvloop/blob/master/uvloop/cbhandles.pyx"
+click node_cb_timerhandle "https://github.com/MagicStack/uvloop/blob/master/uvloop/cbhandles.pyx"
+click node_uv_handle "https://github.com/MagicStack/uvloop/blob/master/uvloop/handles/handle.pyx"
+click node_uv_request "https://github.com/MagicStack/uvloop/blob/master/uvloop/request.pyx"
+click node_uv_async "https://github.com/MagicStack/uvloop/blob/master/uvloop/handles/async_.pyx"
+click node_uv_idle "https://github.com/MagicStack/uvloop/blob/master/uvloop/handles/idle.pyx"
+click node_uv_check "https://github.com/MagicStack/uvloop/blob/master/uvloop/handles/check.pyx"
+click node_uv_timer "https://github.com/MagicStack/uvloop/blob/master/uvloop/handles/timer.pyx"
+click node_uv_poll "https://github.com/MagicStack/uvloop/blob/master/uvloop/handles/poll.pyx"
+click node_uv_base "https://github.com/MagicStack/uvloop/blob/master/uvloop/handles/basetransport.pyx"
+click node_uv_stream "https://github.com/MagicStack/uvloop/blob/master/uvloop/handles/stream.pyx"
+click node_uv_tcp "https://github.com/MagicStack/uvloop/blob/master/uvloop/handles/tcp.pyx"
+click node_stream_server "https://github.com/MagicStack/uvloop/blob/master/uvloop/handles/streamserver.pyx"
+click node_ssl_proto "https://github.com/MagicStack/uvloop/blob/master/uvloop/sslproto.pyx"
+click node_ssl_app "https://github.com/MagicStack/uvloop/blob/master/uvloop/sslproto.pyx"
+click node_server_cls "https://github.com/MagicStack/uvloop/blob/master/uvloop/server.pyx"
+click node_dns_addrinfo "https://github.com/MagicStack/uvloop/blob/master/uvloop/dns.pyx"
+click node_dns_cache "https://github.com/MagicStack/uvloop/blob/master/uvloop/dns.pyx"
+click node_dns_lru "https://github.com/MagicStack/uvloop/blob/master/uvloop/lru.pyx"
+click node_inc_uv "https://github.com/MagicStack/uvloop/blob/master/uvloop/includes/uv.pxd"
+click node_consts "https://github.com/MagicStack/uvloop/blob/master/uvloop/includes/consts.pxi"
+click node_setup_ext "https://github.com/MagicStack/uvloop/blob/master/setup.py"
+click node_setup_libuv "https://github.com/MagicStack/uvloop/blob/master/setup.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_api_run,node_api_loop_cls,node_api_policy,node_inc_uv,node_consts,node_setup_ext,node_setup_libuv toneBlue
+class node_loop_class,node_loop_cinit,node_loop_run,node_loop_wake,node_loop_sockets toneAmber
+class node_loop_call_soon,node_loop_call_later,node_loop_call_at,node_cb_handle,node_cb_timerhandle toneMint
+class node_uv_handle,node_uv_request,node_uv_async,node_uv_idle,node_uv_check,node_uv_timer,node_uv_poll toneRose
+class node_uv_base,node_uv_stream,node_uv_tcp,node_stream_server,node_ssl_proto,node_ssl_app toneIndigo
+class node_server_cls,node_dns_addrinfo,node_dns_cache,node_dns_lru toneTeal
