@@ -1,0 +1,150 @@
+flowchart TD
+
+subgraph group_entry["Entry &amp; Dispatch"]
+  node_run_fn["run&#40;&#41;<br/>[_eventloop.py]"]
+  node_backend_sel["get_async_backend&#40;&#41;<br/>[_eventloop.py]"]
+  node_current_async_lib["current_async_library&#40;&#41;<br/>[_eventloop.py]"]
+end
+
+subgraph group_taskapi["Tasks &amp; Cancellation"]
+  node_cancel_scope["CancelScope<br/>[_tasks.py]"]
+  node_create_tg["create_task_group&#40;&#41;<br/>[_tasks.py]"]
+end
+
+subgraph group_syncapi["Synchronization"]
+  node_event["Event"]
+  node_lock["Lock"]
+  node_semaphore["Semaphore"]
+  node_capacity_limiter["CapacityLimiter"]
+end
+
+subgraph group_netio["Sockets, Files &amp; Signals"]
+  node_connect_tcp["connect_tcp&#40;&#41;<br/>[_sockets.py]"]
+  node_tcp_listener["create_tcp_listener&#40;&#41;<br/>[_sockets.py]"]
+  node_async_file["AsyncFile / open_file&#40;&#41;<br/>[_fileio.py]"]
+  node_signal_recv["open_signal_receiver&#40;&#41;<br/>[_signals.py]"]
+end
+
+subgraph group_contracts["ABC Contracts"]
+  node_abc_backend["AsyncBackend ABC<br/>[_eventloop.py]"]
+  node_abc_taskgroup["TaskGroup ABC<br/>[_tasks.py]"]
+  node_abc_sockets["SocketStream / SocketListener<br/>[_sockets.py]"]
+end
+
+subgraph group_asyncio_impl["asyncio Backend"]
+  node_be_asyncio["AsyncIOBackend<br/>[_asyncio.py]"]
+  node_aio_cancel_scope["CancelScope &#40;asyncio&#41;<br/>[_asyncio.py]"]
+  node_aio_taskgroup["TaskGroup &#40;asyncio&#41;<br/>[_asyncio.py]"]
+  node_worker_pool["WorkerThreadPool<br/>[_asyncio.py]"]
+  node_socket_stream["SocketStream &#40;asyncio&#41;<br/>[_asyncio.py]"]
+  node_tcp_listener_impl["TCPSocketListener &#40;asyncio&#41;<br/>[_asyncio.py]"]
+  node_default_limiter["CapacityLimiter&#40;40&#41;<br/>[_asyncio.py]"]
+end
+
+subgraph group_trio_impl["Trio Backend"]
+  node_be_trio["TrioBackend<br/>[_trio.py]"]
+  node_trio_taskgroup["TaskGroup &#40;trio&#41;<br/>[_trio.py]"]
+end
+
+subgraph group_support["Bridges, Streams &amp; Testing"]
+  node_to_thread["to_thread.run_sync&#40;&#41;<br/>[to_thread.py]"]
+  node_thread_limiter["current_default_thread_limiter&#40;&#41;<br/>[to_thread.py]"]
+  node_from_thread["from_thread.run_sync&#40;&#41;<br/>[from_thread.py]"]
+  node_blocking_portal["BlockingPortal<br/>[from_thread.py]"]
+  node_memory_send["MemoryObjectSendStream<br/>[memory.py]"]
+  node_memory_recv["MemoryObjectReceiveStream<br/>[memory.py]"]
+  node_tls_stream["TLSStream<br/>[tls.py]"]
+  node_pytest_plugin["pytest integration<br/>[pytest_plugin.py]"]
+  node_backend_fixture["anyio_backend fixture<br/>[pytest_plugin.py]"]
+end
+
+node_run_fn -->|"resolves backend class"| node_backend_sel
+node_backend_sel -->|"sniffio fallback"| node_current_async_lib
+node_backend_sel -->|"returns AsyncBackend subclass"| node_abc_backend
+node_run_fn -->|"backend.run&#40;&#41;"| node_abc_backend
+node_backend_sel -->|"imports _asyncio"| node_be_asyncio
+node_backend_sel -->|"imports _trio"| node_be_trio
+node_create_tg -->|"get_async_backend&#40;&#41; dispatch"| node_backend_sel
+node_abc_taskgroup -->|"asyncio implementation"| node_aio_taskgroup
+node_abc_taskgroup -->|"trio implementation"| node_trio_taskgroup
+node_cancel_scope -->|"create_cancel_scope&#40;&#41;"| node_abc_backend
+node_cancel_scope -->|"asyncio scope"| node_aio_cancel_scope
+node_aio_cancel_scope -->|"task registration &amp; aborts"| node_aio_taskgroup
+node_aio_taskgroup -->|"backend-owned group"| node_be_asyncio
+node_trio_taskgroup -->|"adapter over nursery"| node_be_trio
+node_event -->|"create_event&#40;&#41; dispatch"| node_backend_sel
+node_lock -->|"create_lock&#40;&#41; dispatch"| node_backend_sel
+node_semaphore -->|"create_semaphore&#40;&#41; dispatch"| node_backend_sel
+node_capacity_limiter -->|"create_capacity_limiter&#40;&#41;"| node_backend_sel
+node_be_asyncio -->|"implements contract"| node_abc_backend
+node_be_trio -->|"implements contract"| node_abc_backend
+node_connect_tcp -->|"backend connect_tcp"| node_backend_sel
+node_tcp_listener -->|"returns SocketListener"| node_abc_sockets
+node_connect_tcp -->|"optional TLS handshake"| node_tls_stream
+node_tcp_listener -->|"asyncio listener"| node_tcp_listener_impl
+node_async_file -->|"open_file&#40;&#41; delegates"| node_backend_sel
+node_signal_recv -->|"backend signal waits"| node_backend_sel
+node_to_thread -->|"default CapacityLimiter"| node_thread_limiter
+node_thread_limiter -->|"asyncio default: 40 tokens"| node_default_limiter
+node_to_thread -->|"run_sync_in_worker_thread"| node_backend_sel
+node_from_thread -->|"portal-based callers"| node_blocking_portal
+node_blocking_portal -->|"worker-thread callbacks"| node_be_asyncio
+node_be_asyncio -->|"manages worker threads"| node_worker_pool
+node_be_asyncio -->|"accept&#40;&#41; loop"| node_tcp_listener_impl
+node_be_asyncio -->|"transport wrapper"| node_socket_stream
+node_tcp_listener_impl -->|"accept&#40;&#41; returns streams"| node_socket_stream
+node_memory_send -->|"blocked senders wait"| node_event
+node_memory_recv -->|"waiting receivers park"| node_event
+node_memory_recv -->|"shared channel state"| node_memory_send
+node_pytest_plugin -->|"parametrizes backends"| node_backend_fixture
+node_backend_fixture -->|"get_available_backends&#40;&#41;"| node_backend_sel
+node_pytest_plugin -->|"runs test coroutines"| node_run_fn
+
+click node_run_fn "https://github.com/agronholm/anyio/blob/master/src/anyio/_core/_eventloop.py"
+click node_backend_sel "https://github.com/agronholm/anyio/blob/master/src/anyio/_core/_eventloop.py"
+click node_current_async_lib "https://github.com/agronholm/anyio/blob/master/src/anyio/_core/_eventloop.py"
+click node_cancel_scope "https://github.com/agronholm/anyio/blob/master/src/anyio/_core/_tasks.py"
+click node_create_tg "https://github.com/agronholm/anyio/blob/master/src/anyio/_core/_tasks.py"
+click node_event "https://github.com/agronholm/anyio/blob/master/src/anyio/_core/_synchronization.py"
+click node_lock "https://github.com/agronholm/anyio/blob/master/src/anyio/_core/_synchronization.py"
+click node_semaphore "https://github.com/agronholm/anyio/blob/master/src/anyio/_core/_synchronization.py"
+click node_capacity_limiter "https://github.com/agronholm/anyio/blob/master/src/anyio/_core/_synchronization.py"
+click node_connect_tcp "https://github.com/agronholm/anyio/blob/master/src/anyio/_core/_sockets.py"
+click node_tcp_listener "https://github.com/agronholm/anyio/blob/master/src/anyio/_core/_sockets.py"
+click node_async_file "https://github.com/agronholm/anyio/blob/master/src/anyio/_core/_fileio.py"
+click node_signal_recv "https://github.com/agronholm/anyio/blob/master/src/anyio/_core/_signals.py"
+click node_abc_backend "https://github.com/agronholm/anyio/blob/master/src/anyio/abc/_eventloop.py"
+click node_abc_taskgroup "https://github.com/agronholm/anyio/blob/master/src/anyio/abc/_tasks.py"
+click node_abc_sockets "https://github.com/agronholm/anyio/blob/master/src/anyio/abc/_sockets.py"
+click node_be_asyncio "https://github.com/agronholm/anyio/blob/master/src/anyio/_backends/_asyncio.py"
+click node_aio_cancel_scope "https://github.com/agronholm/anyio/blob/master/src/anyio/_backends/_asyncio.py"
+click node_aio_taskgroup "https://github.com/agronholm/anyio/blob/master/src/anyio/_backends/_asyncio.py"
+click node_worker_pool "https://github.com/agronholm/anyio/blob/master/src/anyio/_backends/_asyncio.py"
+click node_socket_stream "https://github.com/agronholm/anyio/blob/master/src/anyio/_backends/_asyncio.py"
+click node_tcp_listener_impl "https://github.com/agronholm/anyio/blob/master/src/anyio/_backends/_asyncio.py"
+click node_default_limiter "https://github.com/agronholm/anyio/blob/master/src/anyio/_backends/_asyncio.py"
+click node_be_trio "https://github.com/agronholm/anyio/blob/master/src/anyio/_backends/_trio.py"
+click node_trio_taskgroup "https://github.com/agronholm/anyio/blob/master/src/anyio/_backends/_trio.py"
+click node_to_thread "https://github.com/agronholm/anyio/blob/master/src/anyio/to_thread.py"
+click node_thread_limiter "https://github.com/agronholm/anyio/blob/master/src/anyio/to_thread.py"
+click node_from_thread "https://github.com/agronholm/anyio/blob/master/src/anyio/from_thread.py"
+click node_blocking_portal "https://github.com/agronholm/anyio/blob/master/src/anyio/from_thread.py"
+click node_memory_send "https://github.com/agronholm/anyio/blob/master/src/anyio/streams/memory.py"
+click node_memory_recv "https://github.com/agronholm/anyio/blob/master/src/anyio/streams/memory.py"
+click node_tls_stream "https://github.com/agronholm/anyio/blob/master/src/anyio/streams/tls.py"
+click node_pytest_plugin "https://github.com/agronholm/anyio/blob/master/src/anyio/pytest_plugin.py"
+click node_backend_fixture "https://github.com/agronholm/anyio/blob/master/src/anyio/pytest_plugin.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_run_fn,node_backend_sel,node_current_async_lib,node_be_trio,node_trio_taskgroup toneBlue
+class node_cancel_scope,node_create_tg,node_to_thread,node_thread_limiter,node_from_thread,node_blocking_portal,node_memory_send,node_memory_recv,node_tls_stream,node_pytest_plugin,node_backend_fixture toneAmber
+class node_event,node_lock,node_semaphore,node_capacity_limiter toneMint
+class node_connect_tcp,node_tcp_listener,node_async_file,node_signal_recv toneRose
+class node_abc_backend,node_abc_taskgroup,node_abc_sockets toneIndigo
+class node_be_asyncio,node_aio_cancel_scope,node_aio_taskgroup,node_worker_pool,node_socket_stream,node_tcp_listener_impl,node_default_limiter toneTeal
