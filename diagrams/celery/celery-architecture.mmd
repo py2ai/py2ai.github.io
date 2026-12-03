@@ -1,0 +1,143 @@
+flowchart TD
+
+subgraph group_g_app_layer["Application Core"]
+  node_celery_app["Celery application<br/>[base.py]"]
+  node_task_decorator["@app.task decorator<br/>[base.py]"]
+  node_task["Task<br/>[task.py]"]
+  node_retry["Task.retry<br/>[task.py]"]
+  node_autoretry["add_autoretry_behaviour<br/>[autoretry.py]"]
+  node_trace["build_tracer / fast_trace_task<br/>[trace.py]"]
+  node_amqp["AMQP message layer<br/>[amqp.py]"]
+end
+
+subgraph group_g_canvas["Canvas Signatures"]
+  node_signature["Signature<br/>[canvas.py]"]
+  node_chain["_chain<br/>[canvas.py]"]
+  node_group["group<br/>[canvas.py]"]
+  node_chord["_chord<br/>[canvas.py]"]
+end
+
+subgraph group_g_worker["Worker Runtime"]
+  node_workcontroller["WorkController<br/>[worker.py]"]
+  node_bootsteps["Timer / Hub / Pool / Beat<br/>[components.py]"]
+  node_consumer["Consumer<br/>[consumer.py]"]
+  node_strategy["default&#40;&#41; strategy<br/>[strategy.py]"]
+  node_loops["asynloop / synloop<br/>[loops.py]"]
+end
+
+subgraph group_g_pools["Execution Pools"]
+  node_pool_factory["pool alias factory<br/>[__init__.py]"]
+  node_prefork["prefork TaskPool<br/>[prefork.py]"]
+  node_asynpool["AsynPool<br/>[asynpool.py]"]
+  node_solo["solo TaskPool<br/>[solo.py]"]
+  node_threads["threads TaskPool<br/>[thread.py]"]
+  node_greenlets["eventlet / gevent TaskPool<br/>[eventlet.py]"]
+end
+
+subgraph group_g_results["Result Backends"]
+  node_asyncresult["AsyncResult<br/>[result.py]"]
+  node_groupresult["GroupResult<br/>[result.py]"]
+  node_backend_base["Backend<br/>[base.py]"]
+  node_kvstore["BaseKeyValueStoreBackend<br/>[base.py]"]
+  node_redis_backend["RedisBackend<br/>[redis.py]"]
+  node_result_consumer["ResultConsumer<br/>[redis.py]"]
+end
+
+subgraph group_g_beat["Periodic Beat"]
+  node_schedule_entry["ScheduleEntry<br/>[beat.py]"]
+  node_scheduler["Scheduler<br/>[beat.py]"]
+  node_tick["Scheduler.tick<br/>[beat.py]"]
+  node_persistent["PersistentScheduler<br/>[beat.py]"]
+  node_beat_service["beat Service<br/>[beat.py]"]
+  node_crontab["crontab<br/>[schedules.py]"]
+end
+
+node_celery_app -->|"@app.task"| node_task_decorator
+node_task_decorator -->|"creates Task via _task_from_fun"| node_task
+node_task -->|"raise self.retry&#40;&#41;"| node_retry
+node_autoretry -->|"wraps run with backoff"| node_retry
+node_task -->|"run is traced"| node_trace
+node_task -->|"apply_async -&gt; send_task_message"| node_amqp
+node_celery_app -->|"queues, exchanges, routes"| node_amqp
+node_signature -->|"links into a sequence"| node_chain
+node_signature -->|"parallel set"| node_group
+node_group -->|"header freezes body"| node_chord
+node_chain -->|"runs signatures"| node_task
+node_chord -->|"joins header results"| node_groupresult
+node_group -->|"apply returns GroupResult"| node_asyncresult
+node_workcontroller -->|"instantiates bootsteps"| node_bootsteps
+node_bootsteps -->|"starts Consumer step"| node_consumer
+node_consumer -->|"resolve message strategy"| node_strategy
+node_consumer -->|"enters event loop"| node_loops
+node_loops -->|"on_apply -&gt; apply_async"| node_prefork
+node_loops -->|"green pools use synloop"| node_greenlets
+node_pool_factory -->|"prefork alias"| node_prefork
+node_pool_factory -->|"solo alias"| node_solo
+node_pool_factory -->|"threads alias"| node_threads
+node_pool_factory -->|"eventlet/gevent alias"| node_greenlets
+node_prefork -->|"Pool = AsynPool"| node_asynpool
+node_solo -->|"inline apply_target"| node_trace
+node_task -->|"mark_as_done / store_result"| node_backend_base
+node_backend_base -->|"key-value family"| node_kvstore
+node_kvstore -->|"inherits"| node_redis_backend
+node_redis_backend -->|"owns ResultConsumer"| node_result_consumer
+node_result_consumer -->|"pushes ready results"| node_asyncresult
+node_asyncresult -->|"get_task_meta polls"| node_backend_base
+node_asyncresult -->|"parent of group"| node_groupresult
+node_celery_app -->|"app.conf.beat_schedule"| node_beat_service
+node_beat_service -->|"owns scheduler instance"| node_persistent
+node_persistent -->|"loads persisted schedule"| node_scheduler
+node_scheduler -->|"heapq of due entries"| node_tick
+node_tick -->|"apply_entry sends"| node_schedule_entry
+node_schedule_entry -->|"is_due check"| node_crontab
+node_tick -->|"publishes due tasks"| node_amqp
+node_retry -->|"re-sends the message"| node_amqp
+
+click node_celery_app "https://github.com/celery/celery/blob/main/celery/app/base.py"
+click node_task_decorator "https://github.com/celery/celery/blob/main/celery/app/base.py"
+click node_task "https://github.com/celery/celery/blob/main/celery/app/task.py"
+click node_retry "https://github.com/celery/celery/blob/main/celery/app/task.py"
+click node_autoretry "https://github.com/celery/celery/blob/main/celery/app/autoretry.py"
+click node_trace "https://github.com/celery/celery/blob/main/celery/app/trace.py"
+click node_amqp "https://github.com/celery/celery/blob/main/celery/app/amqp.py"
+click node_signature "https://github.com/celery/celery/blob/main/celery/canvas.py"
+click node_chain "https://github.com/celery/celery/blob/main/celery/canvas.py"
+click node_group "https://github.com/celery/celery/blob/main/celery/canvas.py"
+click node_chord "https://github.com/celery/celery/blob/main/celery/canvas.py"
+click node_workcontroller "https://github.com/celery/celery/blob/main/celery/worker/worker.py"
+click node_bootsteps "https://github.com/celery/celery/blob/main/celery/worker/components.py"
+click node_consumer "https://github.com/celery/celery/blob/main/celery/worker/consumer/consumer.py"
+click node_strategy "https://github.com/celery/celery/blob/main/celery/worker/strategy.py"
+click node_loops "https://github.com/celery/celery/blob/main/celery/worker/loops.py"
+click node_pool_factory "https://github.com/celery/celery/blob/main/celery/concurrency/__init__.py"
+click node_prefork "https://github.com/celery/celery/blob/main/celery/concurrency/prefork.py"
+click node_asynpool "https://github.com/celery/celery/blob/main/celery/concurrency/asynpool.py"
+click node_solo "https://github.com/celery/celery/blob/main/celery/concurrency/solo.py"
+click node_threads "https://github.com/celery/celery/blob/main/celery/concurrency/thread.py"
+click node_greenlets "https://github.com/celery/celery/blob/main/celery/concurrency/eventlet.py"
+click node_asyncresult "https://github.com/celery/celery/blob/main/celery/result.py"
+click node_groupresult "https://github.com/celery/celery/blob/main/celery/result.py"
+click node_backend_base "https://github.com/celery/celery/blob/main/celery/backends/base.py"
+click node_kvstore "https://github.com/celery/celery/blob/main/celery/backends/base.py"
+click node_redis_backend "https://github.com/celery/celery/blob/main/celery/backends/redis.py"
+click node_result_consumer "https://github.com/celery/celery/blob/main/celery/backends/redis.py"
+click node_schedule_entry "https://github.com/celery/celery/blob/main/celery/beat.py"
+click node_scheduler "https://github.com/celery/celery/blob/main/celery/beat.py"
+click node_tick "https://github.com/celery/celery/blob/main/celery/beat.py"
+click node_persistent "https://github.com/celery/celery/blob/main/celery/beat.py"
+click node_beat_service "https://github.com/celery/celery/blob/main/celery/beat.py"
+click node_crontab "https://github.com/celery/celery/blob/main/celery/schedules.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_celery_app,node_task_decorator,node_task,node_retry,node_autoretry,node_trace,node_amqp toneBlue
+class node_signature,node_chain,node_group,node_chord toneAmber
+class node_workcontroller,node_bootsteps,node_consumer,node_strategy,node_loops toneMint
+class node_pool_factory,node_prefork,node_asynpool,node_solo,node_threads,node_greenlets toneRose
+class node_asyncresult,node_groupresult,node_backend_base,node_kvstore,node_redis_backend,node_result_consumer toneIndigo
+class node_schedule_entry,node_scheduler,node_tick,node_persistent,node_beat_service,node_crontab toneTeal
