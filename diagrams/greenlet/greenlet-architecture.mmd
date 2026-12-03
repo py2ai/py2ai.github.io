@@ -1,0 +1,153 @@
+flowchart TD
+
+subgraph group_python_api["Python-level package"]
+  node_py_pkg["__init__.py<br/>[__init__.py]"]
+end
+
+subgraph group_c_api_surface["Header and Python-facing type"]
+  node_greenlet_h["greenlet.h<br/>[greenlet.h]"]
+  node_pygreenlet_type["PyGreenlet_Type<br/>[PyGreenlet.cpp]"]
+  node_green_switch_fn["green_switch&#40;&#41;<br/>[PyGreenlet.cpp]"]
+  node_green_throw_fn["green_throw&#40;&#41;<br/>[PyGreenlet.cpp]"]
+  node_green_setparent_fn["green_setparent&#40;&#41;<br/>[PyGreenlet.cpp]"]
+end
+
+subgraph group_module_bootstrap["Unity build and module init"]
+  node_unity_tu["greenlet.cpp &#40;unity TU&#41;<br/>[greenlet.cpp]"]
+  node_pymodule_def["greenlet_module_def<br/>[PyModule.cpp]"]
+  node_mod_getcurrent["getcurrent / settrace methods<br/>[PyModule.cpp]"]
+end
+
+subgraph group_greenlet_classes["C++ class hierarchy"]
+  node_greenlet_abc["Greenlet &#40;abstract base&#41;<br/>[TGreenlet.hpp]"]
+  node_stack_state_class["StackState &#40;POD struct&#41;<br/>[TGreenlet.hpp]"]
+  node_user_greenlet["UserGreenlet::g_switch&#40;&#41;<br/>[TUserGreenlet.cpp]"]
+  node_g_initialstub_fn["UserGreenlet::g_initialstub&#40;&#41;<br/>[TUserGreenlet.cpp]"]
+  node_run_call["PyObject_Call&#40;run&#41;<br/>[TUserGreenlet.cpp]"]
+  node_main_greenlet["MainGreenlet<br/>[TMainGreenlet.cpp]"]
+  node_broken_greenlet["BrokenGreenlet"]
+  node_g_switchstack_fn["Greenlet::g_switchstack&#40;&#41;<br/>[TGreenlet.cpp]"]
+  node_g_switch_finish["g_switch_finish&#40;&#41;<br/>[TGreenlet.cpp]"]
+end
+
+subgraph group_switch_core["slp_switch and platform assembly"]
+  node_switching_thread_state["switching_thread_state"]
+  node_slp_macros["SLP_SAVE_STATE / SLP_RESTORE_STATE"]
+  node_platform_sel["slp_platformselect.h"]
+  node_aarch64_switch["switch_aarch64_gcc.h"]
+  node_x64_msvc_switch["switch_x64_msvc.h<br/>[switch_x64_msvc.h]"]
+  node_amd64_switch["switch_amd64_unix.h"]
+end
+
+subgraph group_saved_state["Stack, Python, exception, thread state"]
+  node_stack_copy_heap["StackState save/restore<br/>[TStackState.cpp]"]
+  node_python_state["PythonState<br/>[TPythonState.cpp]"]
+  node_exception_state["ExceptionState"]
+  node_thread_state_cls["ThreadState<br/>[TThreadState.hpp]"]
+end
+
+subgraph group_test_suite["leaks, GC, and weakref tests"]
+  node_leakcheck["leakcheck.py<br/>[leakcheck.py]"]
+  node_test_greenlet_py["test_greenlet.py<br/>[test_greenlet.py]"]
+  node_test_leaks["test_leaks.py<br/>[test_leaks.py]"]
+  node_test_weakref["test_weakref.py<br/>[test_weakref.py]"]
+end
+
+subgraph group_build["setup.py extension rules"]
+  node_setup_py["setup.py<br/>[setup.py]"]
+end
+
+node_py_pkg -->|"from ._greenlet import _C_API"| node_unity_tu
+node_greenlet_h -->|"struct _greenlet layout"| node_pygreenlet_type
+node_unity_tu -->|"&#35;include PyModule.cpp"| node_pymodule_def
+node_unity_tu -->|"&#35;include PyGreenlet.cpp"| node_pygreenlet_type
+node_unity_tu -->|"&#35;include TUserGreenlet.cpp"| node_user_greenlet
+node_unity_tu -->|"&#35;include TMainGreenlet.cpp"| node_main_greenlet
+node_unity_tu -->|"&#35;include TThreadState.hpp"| node_thread_state_cls
+node_pymodule_def -->|"GreenMethods table"| node_mod_getcurrent
+node_pymodule_def -->|"exposes 'greenlet' type"| node_pygreenlet_type
+node_pygreenlet_type -->|"ml_name='switch'"| node_green_switch_fn
+node_green_switch_fn -->|"pimpl-&gt;g_switch&#40;&#41;"| node_user_greenlet
+node_green_throw_fn -->|"internal_green_throw -&gt; g_switch"| node_user_greenlet
+node_green_setparent_fn -->|"assigns parent on pimpl"| node_greenlet_abc
+node_user_greenlet -->|"class UserGreenlet : Greenlet"| node_greenlet_abc
+node_main_greenlet -->|"class MainGreenlet : Greenlet"| node_greenlet_abc
+node_broken_greenlet -->|"class BrokenGreenlet : UserGreenlet"| node_user_greenlet
+node_user_greenlet -->|"first switch -&gt; g_initialstub"| node_g_initialstub_fn
+node_g_initialstub_fn -->|"inner_bootstrap calls run"| node_run_call
+node_user_greenlet -->|"target-&gt;g_switchstack&#40;&#41;"| node_g_switchstack_fn
+node_g_initialstub_fn -->|"initial g_switchstack&#40;&#41;"| node_g_switchstack_fn
+node_g_switchstack_fn -->|"= this before slp_switch"| node_switching_thread_state
+node_g_switchstack_fn -->|"err = slp_switch&#40;&#41;"| node_slp_macros
+node_slp_macros -->|"&#35;include slp_platformselect.h"| node_platform_sel
+node_platform_sel -->|"__aarch64__ branch"| node_aarch64_switch
+node_platform_sel -->|"MS_WIN64 branch"| node_x64_msvc_switch
+node_platform_sel -->|"__amd64__ branch"| node_amd64_switch
+node_slp_macros -->|"SLP_SAVE_STATE trampoline"| node_stack_copy_heap
+node_aarch64_switch -->|"expands SLP macros in asm"| node_slp_macros
+node_stack_copy_heap -->|"implements StackState ops"| node_stack_state_class
+node_greenlet_abc -->|"owns StackState member"| node_stack_state_class
+node_greenlet_abc -->|"owns PythonState member"| node_python_state
+node_greenlet_abc -->|"owns ExceptionState member"| node_exception_state
+node_g_switchstack_fn -->|"python_state &lt;&lt; / &gt;&gt; tstate"| node_python_state
+node_g_switchstack_fn -->|"exception_state &lt;&lt; / &gt;&gt; tstate"| node_exception_state
+node_g_switchstack_fn -->|"set_current&#40;new greenlet&#41;"| node_thread_state_cls
+node_user_greenlet -->|"check_switch_allowed&#40;&#41;"| node_thread_state_cls
+node_main_greenlet -->|"make_main&#40;&#41;: stack_stop = -1"| node_stack_state_class
+node_broken_greenlet -->|"force_slp_switch_error&#40;&#41;"| node_g_switchstack_fn
+node_user_greenlet -->|"the_new_current-&gt;g_switch_finish"| node_g_switch_finish
+node_test_greenlet_py -->|"exercises switch/throw"| node_user_greenlet
+node_test_leaks -->|"@leakcheck decorated tests"| node_leakcheck
+node_test_weakref -->|"weakref lifecycle checks"| node_pygreenlet_type
+node_test_leaks -->|"no refcount drift on switch"| node_stack_copy_heap
+node_setup_py -->|"sources=&#91;greenlet.cpp&#93;"| node_unity_tu
+node_setup_py -->|"depends on slp_platformselect.h"| node_platform_sel
+node_setup_py -->|"links switch_x64_masm.obj"| node_x64_msvc_switch
+
+click node_py_pkg "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/__init__.py"
+click node_greenlet_h "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/greenlet.h"
+click node_pygreenlet_type "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/PyGreenlet.cpp"
+click node_green_switch_fn "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/PyGreenlet.cpp"
+click node_green_throw_fn "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/PyGreenlet.cpp"
+click node_green_setparent_fn "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/PyGreenlet.cpp"
+click node_unity_tu "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/greenlet.cpp"
+click node_pymodule_def "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/PyModule.cpp"
+click node_mod_getcurrent "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/PyModule.cpp"
+click node_greenlet_abc "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/TGreenlet.hpp"
+click node_stack_state_class "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/TGreenlet.hpp"
+click node_user_greenlet "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/TUserGreenlet.cpp"
+click node_g_initialstub_fn "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/TUserGreenlet.cpp"
+click node_run_call "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/TUserGreenlet.cpp"
+click node_main_greenlet "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/TMainGreenlet.cpp"
+click node_broken_greenlet "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/TBrokenGreenlet.cpp"
+click node_g_switchstack_fn "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/TGreenlet.cpp"
+click node_g_switch_finish "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/TGreenlet.cpp"
+click node_switching_thread_state "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/greenlet_slp_switch.hpp"
+click node_slp_macros "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/greenlet_slp_switch.hpp"
+click node_platform_sel "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/slp_platformselect.h"
+click node_aarch64_switch "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/platform/switch_aarch64_gcc.h"
+click node_x64_msvc_switch "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/platform/switch_x64_msvc.h"
+click node_amd64_switch "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/platform/switch_amd64_unix.h"
+click node_stack_copy_heap "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/TStackState.cpp"
+click node_python_state "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/TPythonState.cpp"
+click node_exception_state "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/TExceptionState.cpp"
+click node_thread_state_cls "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/TThreadState.hpp"
+click node_leakcheck "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/tests/leakcheck.py"
+click node_test_greenlet_py "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/tests/test_greenlet.py"
+click node_test_leaks "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/tests/test_leaks.py"
+click node_test_weakref "https://github.com/python-greenlet/greenlet/blob/master/src/greenlet/tests/test_weakref.py"
+click node_setup_py "https://github.com/python-greenlet/greenlet/blob/master/setup.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_py_pkg,node_leakcheck,node_test_greenlet_py,node_test_leaks,node_test_weakref toneBlue
+class node_greenlet_h,node_pygreenlet_type,node_green_switch_fn,node_green_throw_fn,node_green_setparent_fn,node_setup_py toneAmber
+class node_unity_tu,node_pymodule_def,node_mod_getcurrent toneMint
+class node_greenlet_abc,node_stack_state_class,node_user_greenlet,node_g_initialstub_fn,node_run_call,node_main_greenlet,node_broken_greenlet,node_g_switchstack_fn,node_g_switch_finish toneRose
+class node_switching_thread_state,node_slp_macros,node_platform_sel,node_aarch64_switch,node_x64_msvc_switch,node_amd64_switch toneIndigo
+class node_stack_copy_heap,node_python_state,node_exception_state,node_thread_state_cls toneTeal
