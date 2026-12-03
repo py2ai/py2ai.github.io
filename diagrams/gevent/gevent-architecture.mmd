@@ -1,0 +1,147 @@
+flowchart TD
+
+subgraph group_g_entry["Entry &amp; Patching"]
+  node_init["gevent/__init__.py<br/>[__init__.py]"]
+  node_config["_config.py<br/>[_config.py]"]
+  node_monkey["monkey/__init__.py<br/>[__init__.py]"]
+  node_monkey_main["monkey/_main.py<br/>[_main.py]"]
+  node_patcher["_patcher.py<br/>[_patcher.py]"]
+end
+
+subgraph group_g_sched["Greenlet &amp; Hub Core"]
+  node_greenlet["Greenlet<br/>[greenlet.py]"]
+  node_joinall["joinall / killall<br/>[greenlet.py]"]
+  node_hub["Hub<br/>[hub.py]"]
+  node_hub_local["_hub_local.py<br/>[_hub_local.py]"]
+  node_hub_primitives["_hub_primitives.py<br/>[_hub_primitives.py]"]
+  node_glt_primitives["_greenlet_primitives.py"]
+  node_waiter["Waiter<br/>[_waiter.py]"]
+  node_monitor["_monitor.py<br/>[_monitor.py]"]
+  node_tracer["_tracer.py<br/>[_tracer.py]"]
+end
+
+subgraph group_g_sync["Synchronization"]
+  node_linkable["AbstractLinkable"]
+  node_event["Event<br/>[event.py]"]
+  node_asyncresult["AsyncResult<br/>[event.py]"]
+  node_semaphore["Semaphore<br/>[_semaphore.py]"]
+  node_lock["lock.py<br/>[lock.py]"]
+  node_timeout["Timeout<br/>[timeout.py]"]
+  node_queue["Queue<br/>[queue.py]"]
+  node_channel["Channel<br/>[queue.py]"]
+  node_local["local.py<br/>[local.py]"]
+end
+
+subgraph group_g_pool["Pools &amp; Mapping"]
+  node_group["Group<br/>[pool.py]"]
+  node_pool["Pool<br/>[pool.py]"]
+  node_imap["_imap.py<br/>[_imap.py]"]
+end
+
+subgraph group_g_net["Networking"]
+  node_socket["socket.py<br/>[socket.py]"]
+  node_socket3["_socket3.py<br/>[_socket3.py]"]
+  node_socketcommon["_socketcommon.py<br/>[_socketcommon.py]"]
+  node_server["server.py<br/>[server.py]"]
+  node_pywsgi["pywsgi.py<br/>[pywsgi.py]"]
+end
+
+subgraph group_g_loop["Loop Backends"]
+  node_loop["libev corecext.pyx<br/>[corecext.pyx]"]
+  node_loop_libuv["libuv loop.py<br/>[loop.py]"]
+end
+
+subgraph group_g_build["Build Acceleration"]
+  node_setup["setup.py<br/>[setup.py]"]
+end
+
+node_init -->|"user calls monkey.patch_all first"| node_monkey
+node_init -->|"import config &#40;L71&#41;"| node_config
+node_init -->|"get_hub re-export &#40;L72&#41;"| node_hub_local
+node_init -->|"Greenlet imports; spawn alias &#40;L77&#41;"| node_greenlet
+node_init -->|"Timeout re-export &#40;L81&#41;"| node_timeout
+node_monkey -->|"module replacement helpers"| node_patcher
+node_monkey_main -->|"CLI drives patch_all"| node_monkey
+node_hub_local -->|"hub = _threadlocal.hub = hubtype&#40;&#41; &#40;L106&#41;"| node_hub
+node_hub -->|"Hub extends WaitOperationsGreenlet &#40;L373&#41;"| node_hub_primitives
+node_hub_primitives -->|"extends SwitchOutGreenletWithLoop &#40;L54&#41;"| node_glt_primitives
+node_greenlet -->|"spawned greenlets park on the hub"| node_hub
+node_hub -->|"Waiter.switch resumes greenlets &#40;L105&#41;"| node_waiter
+node_hub -->|"start_periodic_monitoring_thread &#40;L642&#41;"| node_monitor
+node_hub -->|"Hub.run drives loop.run &#40;L647&#41;"| node_loop
+node_hub -->|"alternate backend via config.loop"| node_loop_libuv
+node_joinall -->|"joinall/killall iterate Greenlets &#40;L1069&#41;"| node_greenlet
+node_tracer -->|"HubSwitchTracer traces hub switches &#40;L136&#41;"| node_hub
+node_local -->|"storage keyed on current greenlet &#40;L272&#41;"| node_greenlet
+node_linkable -->|"get_hub_noargs as get_hub &#40;L21&#41;"| node_hub_local
+node_linkable -->|"hub.loop.run_callback notifies links &#40;L267&#41;"| node_loop
+node_event -->|"Event&#40;AbstractLinkable&#41; &#40;L26&#41;"| node_linkable
+node_asyncresult -->|"AsyncResult&#40;AbstractLinkable&#41; &#40;L175&#41;"| node_linkable
+node_semaphore -->|"Semaphore&#40;AbstractLinkable&#41; &#40;L48&#41;"| node_linkable
+node_lock -->|"_AtomicSemaphore extends Semaphore &#40;L157&#41;"| node_semaphore
+node_timeout -->|"timers fire via the hub loop"| node_hub
+node_queue -->|"ItemWaiter&#40;Waiter&#41; handoff &#40;L94&#41;"| node_waiter
+node_channel -->|"self.hub = get_hub&#40;&#41; &#40;L711&#41;"| node_hub_local
+node_group -->|"apply_async uses Greenlet.spawn &#40;L133&#41;"| node_greenlet
+node_pool -->|"Pool extends Group &#40;L520&#41;"| node_group
+node_pool -->|"PoolFull extends QueueFull &#40;L513&#41;"| node_queue
+node_group -->|"Group.imap returns IMap &#40;L229&#41;"| node_imap
+node_imap -->|"IMapUnordered extends Greenlet &#40;L43&#41;"| node_greenlet
+node_socket -->|"facade via copy_globals &#40;L39&#41;"| node_socket3
+node_socket3 -->|"socket extends SocketMixin &#40;L89&#41;"| node_socketcommon
+node_socketcommon -->|"wait_on_watcher alias &#40;L155&#41;"| node_hub_primitives
+node_socketcommon -->|"watchers attach to the active loop"| node_loop
+node_server -->|"serves gevent.socket connections"| node_socket
+node_pywsgi -->|"WSGIServer extends StreamServer &#40;L1526&#41;"| node_server
+node_setup -->|"greenlet.py to _gevent_cgreenlet &#40;L78&#41;"| node_greenlet
+node_setup -->|"_semaphore.py to _gevent_c_semaphore &#40;L66&#41;"| node_semaphore
+node_setup -->|"_abstract_linkable.py accelerator &#40;L89&#41;"| node_linkable
+
+click node_init "https://github.com/gevent/gevent/blob/master/src/gevent/__init__.py"
+click node_config "https://github.com/gevent/gevent/blob/master/src/gevent/_config.py"
+click node_monkey "https://github.com/gevent/gevent/blob/master/src/gevent/monkey/__init__.py"
+click node_monkey_main "https://github.com/gevent/gevent/blob/master/src/gevent/monkey/_main.py"
+click node_patcher "https://github.com/gevent/gevent/blob/master/src/gevent/_patcher.py"
+click node_greenlet "https://github.com/gevent/gevent/blob/master/src/gevent/greenlet.py"
+click node_joinall "https://github.com/gevent/gevent/blob/master/src/gevent/greenlet.py"
+click node_hub "https://github.com/gevent/gevent/blob/master/src/gevent/hub.py"
+click node_hub_local "https://github.com/gevent/gevent/blob/master/src/gevent/_hub_local.py"
+click node_hub_primitives "https://github.com/gevent/gevent/blob/master/src/gevent/_hub_primitives.py"
+click node_glt_primitives "https://github.com/gevent/gevent/blob/master/src/gevent/_greenlet_primitives.py"
+click node_waiter "https://github.com/gevent/gevent/blob/master/src/gevent/_waiter.py"
+click node_monitor "https://github.com/gevent/gevent/blob/master/src/gevent/_monitor.py"
+click node_tracer "https://github.com/gevent/gevent/blob/master/src/gevent/_tracer.py"
+click node_linkable "https://github.com/gevent/gevent/blob/master/src/gevent/_abstract_linkable.py"
+click node_event "https://github.com/gevent/gevent/blob/master/src/gevent/event.py"
+click node_asyncresult "https://github.com/gevent/gevent/blob/master/src/gevent/event.py"
+click node_semaphore "https://github.com/gevent/gevent/blob/master/src/gevent/_semaphore.py"
+click node_lock "https://github.com/gevent/gevent/blob/master/src/gevent/lock.py"
+click node_timeout "https://github.com/gevent/gevent/blob/master/src/gevent/timeout.py"
+click node_queue "https://github.com/gevent/gevent/blob/master/src/gevent/queue.py"
+click node_channel "https://github.com/gevent/gevent/blob/master/src/gevent/queue.py"
+click node_local "https://github.com/gevent/gevent/blob/master/src/gevent/local.py"
+click node_group "https://github.com/gevent/gevent/blob/master/src/gevent/pool.py"
+click node_pool "https://github.com/gevent/gevent/blob/master/src/gevent/pool.py"
+click node_imap "https://github.com/gevent/gevent/blob/master/src/gevent/_imap.py"
+click node_socket "https://github.com/gevent/gevent/blob/master/src/gevent/socket.py"
+click node_socket3 "https://github.com/gevent/gevent/blob/master/src/gevent/_socket3.py"
+click node_socketcommon "https://github.com/gevent/gevent/blob/master/src/gevent/_socketcommon.py"
+click node_server "https://github.com/gevent/gevent/blob/master/src/gevent/server.py"
+click node_pywsgi "https://github.com/gevent/gevent/blob/master/src/gevent/pywsgi.py"
+click node_loop "https://github.com/gevent/gevent/blob/master/src/gevent/libev/corecext.pyx"
+click node_loop_libuv "https://github.com/gevent/gevent/blob/master/src/gevent/libuv/loop.py"
+click node_setup "https://github.com/gevent/gevent/blob/master/setup.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_init,node_config,node_monkey,node_monkey_main,node_patcher,node_setup toneBlue
+class node_greenlet,node_joinall,node_hub,node_hub_local,node_hub_primitives,node_glt_primitives,node_waiter,node_monitor,node_tracer toneAmber
+class node_linkable,node_event,node_asyncresult,node_semaphore,node_lock,node_timeout,node_queue,node_channel,node_local toneMint
+class node_group,node_pool,node_imap toneRose
+class node_socket,node_socket3,node_socketcommon,node_server,node_pywsgi toneIndigo
+class node_loop,node_loop_libuv toneTeal
