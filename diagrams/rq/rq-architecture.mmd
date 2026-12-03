@@ -1,0 +1,145 @@
+flowchart TD
+
+subgraph group_public["Public API"]
+  node_exports["rq package exports<br/>[__init__.py]"]
+  node_job_decorator["@job decorator<br/>[decorators.py]"]
+end
+
+subgraph group_queue["Queueing &#40;Redis lists&#41;"]
+  node_queue_cls["Queue<br/>[queue.py]"]
+  node_enqueue_call["enqueue_call<br/>[queue.py]"]
+  node_enqueue_job["enqueue_job<br/>[queue.py]"]
+  node_setup_dependencies["setup_dependencies<br/>[queue.py]"]
+  node_dequeue_any["dequeue_any<br/>[queue.py]"]
+  node_intermediate_queue["IntermediateQueue"]
+end
+
+subgraph group_job["Job Model"]
+  node_job_cls["Job<br/>[job.py]"]
+  node_job_create["Job.create<br/>[job.py]"]
+  node_job_fetch["Job.fetch<br/>[job.py]"]
+  node_job_status["JobStatus<br/>[job.py]"]
+  node_job_perform["Job.perform<br/>[job.py]"]
+  node_cancel_job["cancel_job<br/>[job.py]"]
+end
+
+subgraph group_workers["Worker Family"]
+  node_base_worker["BaseWorker<br/>[base.py]"]
+  node_work_loop["BaseWorker.work<br/>[base.py]"]
+  node_fork_worker["Worker &#40;fork&#41;<br/>[worker_classes.py]"]
+  node_fork_work_horse["fork_work_horse<br/>[worker_classes.py]"]
+  node_monitor_work_horse["monitor_work_horse<br/>[worker_classes.py]"]
+  node_main_work_horse["main_work_horse<br/>[base.py]"]
+  node_perform_job["perform_job<br/>[base.py]"]
+  node_simple_worker["SimpleWorker<br/>[worker_classes.py]"]
+  node_spawn_worker["SpawnWorker<br/>[worker_classes.py]"]
+end
+
+subgraph group_registries["Registries &amp; Results"]
+  node_registry_base["BaseRegistry<br/>[registry.py]"]
+  node_started_registry["StartedJobRegistry<br/>[registry.py]"]
+  node_failed_registry["FailedJobRegistry<br/>[registry.py]"]
+  node_finished_registry["FinishedJobRegistry<br/>[registry.py]"]
+  node_scheduled_registry["ScheduledJobRegistry<br/>[registry.py]"]
+  node_result_cls["Result<br/>[results.py]"]
+  node_dependency_cls["Dependency<br/>[dependency.py]"]
+end
+
+subgraph group_runtime["Runtime &amp; CLI"]
+  node_cli_group["rq CLI<br/>[cli.py]"]
+  node_worker_cmd["rq worker command<br/>[workers.py]"]
+  node_scheduler["RQScheduler<br/>[scheduler.py]"]
+  node_timeouts["UnixSignalDeathPenalty<br/>[timeouts.py]"]
+end
+
+node_job_decorator -->|"delay&#40;&#41; enqueues"| node_enqueue_call
+node_exports -->|"re-exports Queue"| node_queue_cls
+node_exports -->|"re-exports Worker"| node_fork_worker
+node_queue_cls -->|"owns"| node_enqueue_call
+node_enqueue_call -->|"builds Job"| node_job_create
+node_enqueue_call -->|"hands off"| node_enqueue_job
+node_enqueue_job -->|"checks parents"| node_setup_dependencies
+node_setup_dependencies -->|"met-dependency scan"| node_dependency_cls
+node_setup_dependencies -->|"DEFERRED until ready"| node_job_status
+node_enqueue_job -->|"RPUSH job id"| node_queue_cls
+node_job_create -->|"instance"| node_job_cls
+node_job_fetch -->|"loads hash"| node_job_cls
+node_job_cls -->|"11 states"| node_job_status
+node_job_perform -->|"persists return value"| node_result_cls
+node_cancel_job -->|"sets CANCELED"| node_job_status
+node_work_loop -->|"blocking dequeue"| node_dequeue_any
+node_dequeue_any -->|"BLMOVE / LPOP"| node_queue_cls
+node_dequeue_any -->|"stages popped id"| node_intermediate_queue
+node_dequeue_any -->|"fetch or skip"| node_job_fetch
+node_work_loop -->|"drives execute_job"| node_base_worker
+node_base_worker -->|"fork subclass"| node_fork_worker
+node_base_worker -->|"no-fork subclass"| node_simple_worker
+node_base_worker -->|"posix_spawn subclass"| node_spawn_worker
+node_fork_worker -->|"os.fork&#40;&#41;"| node_fork_work_horse
+node_fork_work_horse -->|"child entry"| node_main_work_horse
+node_main_work_horse -->|"executes job"| node_perform_job
+node_perform_job -->|"under timeout guard"| node_job_perform
+node_perform_job -->|"SIGALRM death penalty"| node_timeouts
+node_fork_worker -->|"wait4 + heartbeat"| node_monitor_work_horse
+node_monitor_work_horse -->|"horse death -&gt; failed"| node_failed_registry
+node_simple_worker -->|"in-process call"| node_perform_job
+node_spawn_worker -->|"posix_spawn variant"| node_fork_worker
+node_registry_base -->|"specializes"| node_started_registry
+node_registry_base -->|"specializes"| node_failed_registry
+node_registry_base -->|"specializes"| node_finished_registry
+node_registry_base -->|"specializes"| node_scheduled_registry
+node_registry_base -->|"zset of job ids"| node_job_cls
+node_scheduler -->|"promotes due jobs"| node_scheduled_registry
+node_work_loop -->|"with_scheduler=True"| node_scheduler
+node_cli_group -->|"rq worker starts work&#40;&#41;"| node_work_loop
+node_worker_cmd -->|"registered command"| node_cli_group
+node_cli_group -->|"requeue command"| node_failed_registry
+
+click node_exports "https://github.com/rq/rq/blob/master/rq/__init__.py"
+click node_job_decorator "https://github.com/rq/rq/blob/master/rq/decorators.py"
+click node_queue_cls "https://github.com/rq/rq/blob/master/rq/queue.py"
+click node_enqueue_call "https://github.com/rq/rq/blob/master/rq/queue.py"
+click node_enqueue_job "https://github.com/rq/rq/blob/master/rq/queue.py"
+click node_setup_dependencies "https://github.com/rq/rq/blob/master/rq/queue.py"
+click node_dequeue_any "https://github.com/rq/rq/blob/master/rq/queue.py"
+click node_intermediate_queue "https://github.com/rq/rq/blob/master/rq/intermediate_queue.py"
+click node_job_cls "https://github.com/rq/rq/blob/master/rq/job.py"
+click node_job_create "https://github.com/rq/rq/blob/master/rq/job.py"
+click node_job_fetch "https://github.com/rq/rq/blob/master/rq/job.py"
+click node_job_status "https://github.com/rq/rq/blob/master/rq/job.py"
+click node_job_perform "https://github.com/rq/rq/blob/master/rq/job.py"
+click node_cancel_job "https://github.com/rq/rq/blob/master/rq/job.py"
+click node_base_worker "https://github.com/rq/rq/blob/master/rq/worker/base.py"
+click node_work_loop "https://github.com/rq/rq/blob/master/rq/worker/base.py"
+click node_fork_worker "https://github.com/rq/rq/blob/master/rq/worker/worker_classes.py"
+click node_fork_work_horse "https://github.com/rq/rq/blob/master/rq/worker/worker_classes.py"
+click node_monitor_work_horse "https://github.com/rq/rq/blob/master/rq/worker/worker_classes.py"
+click node_main_work_horse "https://github.com/rq/rq/blob/master/rq/worker/base.py"
+click node_perform_job "https://github.com/rq/rq/blob/master/rq/worker/base.py"
+click node_simple_worker "https://github.com/rq/rq/blob/master/rq/worker/worker_classes.py"
+click node_spawn_worker "https://github.com/rq/rq/blob/master/rq/worker/worker_classes.py"
+click node_registry_base "https://github.com/rq/rq/blob/master/rq/registry.py"
+click node_started_registry "https://github.com/rq/rq/blob/master/rq/registry.py"
+click node_failed_registry "https://github.com/rq/rq/blob/master/rq/registry.py"
+click node_finished_registry "https://github.com/rq/rq/blob/master/rq/registry.py"
+click node_scheduled_registry "https://github.com/rq/rq/blob/master/rq/registry.py"
+click node_result_cls "https://github.com/rq/rq/blob/master/rq/results.py"
+click node_dependency_cls "https://github.com/rq/rq/blob/master/rq/dependency.py"
+click node_cli_group "https://github.com/rq/rq/blob/master/rq/cli/cli.py"
+click node_worker_cmd "https://github.com/rq/rq/blob/master/rq/cli/workers.py"
+click node_scheduler "https://github.com/rq/rq/blob/master/rq/scheduler.py"
+click node_timeouts "https://github.com/rq/rq/blob/master/rq/timeouts.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_exports,node_job_decorator toneBlue
+class node_queue_cls,node_enqueue_call,node_enqueue_job,node_setup_dependencies,node_dequeue_any,node_intermediate_queue toneAmber
+class node_job_cls,node_job_create,node_job_fetch,node_job_status,node_job_perform,node_cancel_job toneMint
+class node_base_worker,node_work_loop,node_fork_worker,node_fork_work_horse,node_monitor_work_horse,node_main_work_horse,node_perform_job,node_simple_worker,node_spawn_worker toneRose
+class node_registry_base,node_started_registry,node_failed_registry,node_finished_registry,node_scheduled_registry,node_result_cls,node_dependency_cls toneIndigo
+class node_cli_group,node_worker_cmd,node_scheduler,node_timeouts toneTeal
