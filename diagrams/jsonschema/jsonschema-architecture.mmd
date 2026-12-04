@@ -1,0 +1,156 @@
+flowchart TD
+
+subgraph group_public_api["Package surface and CLI"]
+  node_init_exports["__init__.py exports<br/>[__init__.py]"]
+  node_deprecation_shims["__getattr__ shims<br/>[__init__.py]"]
+  node_cli_deprecated["Deprecated CLI<br/>[cli.py]"]
+end
+
+subgraph group_factory["create&#40;&#41; machinery in validators.py"]
+  node_create_fn["create&#40;&#41;<br/>[validators.py]"]
+  node_validator_cls["inner Validator class<br/>[validators.py]"]
+  node_iter_errors["iter_errors&#40;&#41;<br/>[validators.py]"]
+  node_descend["descend&#40;&#41;<br/>[validators.py]"]
+  node_check_schema["check_schema&#40;&#41;<br/>[validators.py]"]
+  node_validator_for["validator_for&#40;&#41;<br/>[validators.py]"]
+  node_validate_fn["validate&#40;&#41;<br/>[validators.py]"]
+  node_ref_resolver["_RefResolver<br/>[validators.py]"]
+end
+
+subgraph group_drafts["Concrete draft classes"]
+  node_draft3["Draft3Validator<br/>[validators.py]"]
+  node_draft7["Draft7Validator<br/>[validators.py]"]
+  node_draft2019["Draft201909Validator<br/>[validators.py]"]
+  node_draft2020["Draft202012Validator<br/>[validators.py]"]
+end
+
+subgraph group_keywords["Generator functions per keyword"]
+  node_additional_properties["additionalProperties<br/>[_keywords.py]"]
+  node_pattern_properties["patternProperties<br/>[_keywords.py]"]
+  node_items_prefix["items / prefixItems<br/>[_keywords.py]"]
+  node_contains_kw["contains<br/>[_keywords.py]"]
+  node_multiple_of["multipleOf<br/>[_keywords.py]"]
+  node_combinators["allOf/anyOf/oneOf<br/>[_keywords.py]"]
+  node_unevaluated_props["unevaluatedProperties<br/>[_keywords.py]"]
+  node_ref_kw["$ref / $dynamicRef<br/>[_keywords.py]"]
+end
+
+subgraph group_legacy["Pre-2019-09 semantics"]
+  node_ignore_ref_siblings["ignore_ref_siblings"]
+end
+
+subgraph group_types["TypeChecker and per-draft predicates"]
+  node_type_checker_cls["TypeChecker<br/>[_types.py]"]
+  node_is_integer_bool["bool-excluding predicates<br/>[_types.py]"]
+  node_draft_type_checkers["per-draft chains<br/>[_types.py]"]
+end
+
+subgraph group_formats["FormatChecker registry"]
+  node_format_checker_cls["FormatChecker<br/>[_format.py]"]
+  node_checks_decorator["@checks / _checks_drafts<br/>[_format.py]"]
+  node_optional_integrations["optional packages<br/>[_format.py]"]
+end
+
+subgraph group_errors["Exceptions and ranking"]
+  node_error_base["_Error base<br/>[exceptions.py]"]
+  node_validation_error["ValidationError / SchemaError<br/>[exceptions.py]"]
+  node_best_match["best_match / by_relevance<br/>[exceptions.py]"]
+  node_error_tree["ErrorTree<br/>[exceptions.py]"]
+end
+
+node_init_exports -->|"re-exports"| node_validate_fn
+node_init_exports -->|"imports"| node_validation_error
+node_cli_deprecated -->|"uses"| node_validator_for
+node_deprecation_shims -->|"serves RefResolver"| node_ref_resolver
+node_validate_fn -->|"cls = validator_for"| node_validator_for
+node_validate_fn -->|"schema first"| node_check_schema
+node_validate_fn -->|"pick one error"| node_best_match
+node_create_fn -->|"defines"| node_validator_cls
+node_validator_cls -->|"method"| node_iter_errors
+node_validator_cls -->|"classmethod"| node_check_schema
+node_validator_for -->|"latest fallback"| node_draft2020
+node_ref_resolver -->|"raises _RefResolutionError"| node_error_base
+node_draft2020 -->|"instance of"| node_create_fn
+node_draft2019 -->|"instance of"| node_create_fn
+node_draft7 -->|"instance of"| node_create_fn
+node_draft3 -->|"instance of"| node_create_fn
+node_draft3 -->|"applicable_validators"| node_ignore_ref_siblings
+node_draft7 -->|"applicable_validators"| node_ignore_ref_siblings
+node_draft2020 -->|"maps $ref/$dynamicRef"| node_ref_kw
+node_draft2020 -->|"maps allOf/anyOf/oneOf"| node_combinators
+node_additional_properties -->|"extras not allowed"| node_validation_error
+node_additional_properties -->|"descend each extra"| node_descend
+node_pattern_properties -->|"descend matches"| node_descend
+node_items_prefix -->|"descend indexes"| node_descend
+node_items_prefix -->|"items: false extras"| node_validation_error
+node_contains_kw -->|"evolve&#40;&#41;.is_valid"| node_iter_errors
+node_multiple_of -->|"not a multiple"| node_validation_error
+node_combinators -->|"context=all_errors"| node_validation_error
+node_combinators -->|"descend subschemas"| node_descend
+node_unevaluated_props -->|"descend leftovers"| node_descend
+node_ref_kw -->|"_validate_reference"| node_ref_resolver
+node_additional_properties -->|"is_type object"| node_type_checker_cls
+node_pattern_properties -->|"is_type object"| node_type_checker_cls
+node_multiple_of -->|"is_type number"| node_type_checker_cls
+node_type_checker_cls -->|"holds predicates"| node_is_integer_bool
+node_draft_type_checkers -->|"redefine/remove"| node_type_checker_cls
+node_draft7 -->|"TYPE_CHECKER"| node_draft_type_checkers
+node_draft2020 -->|"TYPE_CHECKER"| node_draft_type_checkers
+node_checks_decorator -->|"registers formats"| node_format_checker_cls
+node_optional_integrations -->|"decorates"| node_checks_decorator
+node_create_fn -->|"default FORMAT_CHECKER"| node_format_checker_cls
+node_create_fn -->|"default TYPE_CHECKER"| node_type_checker_cls
+node_best_match -->|"ranks errors"| node_validation_error
+node_best_match -->|"by_relevance key"| node_error_base
+node_error_tree -->|"indexes errors"| node_validation_error
+node_validation_error -->|"subclass"| node_error_base
+node_unevaluated_props -->|"unevaluated not allowed"| node_validation_error
+
+click node_init_exports "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/__init__.py"
+click node_deprecation_shims "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/__init__.py"
+click node_cli_deprecated "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/cli.py"
+click node_create_fn "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/validators.py"
+click node_validator_cls "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/validators.py"
+click node_iter_errors "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/validators.py"
+click node_descend "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/validators.py"
+click node_check_schema "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/validators.py"
+click node_validator_for "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/validators.py"
+click node_validate_fn "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/validators.py"
+click node_ref_resolver "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/validators.py"
+click node_draft3 "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/validators.py"
+click node_draft7 "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/validators.py"
+click node_draft2019 "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/validators.py"
+click node_draft2020 "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/validators.py"
+click node_additional_properties "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_keywords.py"
+click node_pattern_properties "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_keywords.py"
+click node_items_prefix "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_keywords.py"
+click node_contains_kw "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_keywords.py"
+click node_multiple_of "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_keywords.py"
+click node_combinators "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_keywords.py"
+click node_unevaluated_props "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_keywords.py"
+click node_ref_kw "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_keywords.py"
+click node_ignore_ref_siblings "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_legacy_keywords.py"
+click node_type_checker_cls "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_types.py"
+click node_is_integer_bool "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_types.py"
+click node_draft_type_checkers "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_types.py"
+click node_format_checker_cls "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_format.py"
+click node_checks_decorator "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_format.py"
+click node_optional_integrations "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/_format.py"
+click node_error_base "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/exceptions.py"
+click node_validation_error "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/exceptions.py"
+click node_best_match "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/exceptions.py"
+click node_error_tree "https://github.com/python-jsonschema/jsonschema/blob/main/jsonschema/exceptions.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_init_exports,node_deprecation_shims,node_cli_deprecated,node_format_checker_cls,node_checks_decorator,node_optional_integrations toneBlue
+class node_create_fn,node_validator_cls,node_iter_errors,node_descend,node_check_schema,node_validator_for,node_validate_fn,node_ref_resolver,node_error_base,node_validation_error,node_best_match,node_error_tree toneAmber
+class node_draft3,node_draft7,node_draft2019,node_draft2020 toneMint
+class node_additional_properties,node_pattern_properties,node_items_prefix,node_contains_kw,node_multiple_of,node_combinators,node_unevaluated_props,node_ref_kw toneRose
+class node_ignore_ref_siblings toneIndigo
+class node_type_checker_cls,node_is_integer_bool,node_draft_type_checkers toneTeal
