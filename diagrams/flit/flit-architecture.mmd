@@ -1,0 +1,153 @@
+flowchart TD
+
+subgraph group_cli["Command Line &#40;flit&#41;"]
+  node_cli_main{{"main&#40;&#41;<br/>[__init__.py]"}}
+  node_build_main["build.main&#40;&#41;<br/>[build.py]"]
+  node_unpack_tarball["unpacked_tarball&#40;&#41;<br/>[build.py]"]
+end
+
+subgraph group_backend["PEP 517 Backend Hooks"]
+  node_requires_hook["get_requires_for_build_wheel&#40;&#41;<br/>[buildapi.py]"]
+  node_prepare_meta["prepare_metadata_for_build_wheel&#40;&#41;<br/>[buildapi.py]"]
+  node_build_wheel["build_wheel&#40;&#41;<br/>[buildapi.py]"]
+  node_build_sdist["build_sdist&#40;&#41;<br/>[buildapi.py]"]
+end
+
+subgraph group_config["pyproject.toml Config"]
+  node_read_cfg["read_flit_config&#40;&#41;<br/>[config.py]"]
+  node_prep_toml["prep_toml_config&#40;&#41;<br/>[config.py]"]
+  node_pep621["read_pep621_metadata&#40;&#41;<br/>[config.py]"]
+  node_license_expr["normalise_compound_license_expr&#40;&#41;<br/>[config.py]"]
+  node_validators["validate_config&#40;&#41;<br/>[validate.py]"]
+end
+
+subgraph group_module["Module Discovery and Metadata"]
+  node_module_cls["Module.__init__&#40;&#41;<br/>[common.py]"]
+  node_ast_info["get_docstring_and_version_via_ast&#40;&#41;<br/>[common.py]"]
+  node_get_info["get_info_from_module&#40;&#41;<br/>[common.py]"]
+  node_metadata_cls["Metadata<br/>[common.py]"]
+  node_write_meta["Metadata.write_metadata_file&#40;&#41;<br/>[common.py]"]
+  node_versionno["normalise_version&#40;&#41;<br/>[versionno.py]"]
+end
+
+subgraph group_wheel["Wheel Assembly"]
+  node_wheelbuilder["WheelBuilder<br/>[wheel.py]"]
+  node_add_file["_add_file&#40;&#41;<br/>[wheel.py]"]
+  node_add_pth["add_pth&#40;&#41;<br/>[wheel.py]"]
+  node_write_record["write_record&#40;&#41;<br/>[wheel.py]"]
+  node_make_wheel["make_wheel_in&#40;&#41;<br/>[wheel.py]"]
+end
+
+subgraph group_sdist["Sdist Assembly"]
+  node_sdist_core["SdistBuilder &#40;core&#41;<br/>[sdist.py]"]
+  node_select_files["select_files&#40;&#41;<br/>[sdist.py]"]
+  node_inc_exc["apply_includes_excludes&#40;&#41;<br/>[sdist.py]"]
+  node_clean_tar["clean_tarinfo&#40;&#41;<br/>[sdist.py]"]
+  node_full_sdist["flit SdistBuilder<br/>[sdist.py]"]
+end
+
+subgraph group_install["Development Install"]
+  node_installer["Installer<br/>[install.py]"]
+  node_install_directly["install_directly&#40;&#41;<br/>[install.py]"]
+  node_install_pip["install_with_pip&#40;&#41;<br/>[install.py]"]
+  node_write_distinfo["write_dist_info&#40;&#41;<br/>[install.py]"]
+end
+
+subgraph group_publish["Upload to an Index"]
+  node_upload_main["upload.main&#40;&#41;<br/>[upload.py]"]
+  node_post_data["build_post_data&#40;&#41;<br/>[upload.py]"]
+end
+
+node_cli_main -->|"subcmd build"| node_build_main
+node_cli_main -->|"subcmd install"| node_installer
+node_cli_main -->|"subcmd publish"| node_upload_main
+node_build_main -->|"validate only"| node_read_cfg
+node_build_main -->|"from_ini_path&#40;&#41;"| node_full_sdist
+node_build_main -->|"both formats"| node_unpack_tarball
+node_unpack_tarball -->|"wheel from sdist"| node_make_wheel
+node_build_main -->|"wheel only"| node_make_wheel
+node_full_sdist -->|"extends"| node_sdist_core
+node_full_sdist -->|"VCS override"| node_select_files
+node_read_cfg -->|"parsed TOML"| node_prep_toml
+node_prep_toml -->|"&#91;project&#93; table"| node_pep621
+node_pep621 -->|"license string"| node_license_expr
+node_versionno -->|"PEP 440 check"| node_pep621
+node_module_cls -->|"version_files"| node_ast_info
+node_ast_info -->|"first attempt"| node_get_info
+node_get_info -->|"import fallback"| node_module_cls
+node_get_info -->|"summary, version"| node_metadata_cls
+node_read_cfg -->|"dynamic fields"| node_get_info
+node_metadata_cls -->|"headers"| node_write_meta
+node_sdist_core -->|"file selection"| node_select_files
+node_select_files -->|"globs applied"| node_inc_exc
+node_inc_exc -->|"normalise tarinfo"| node_clean_tar
+node_sdist_core -->|"PKG-INFO"| node_write_meta
+node_sdist_core -->|"iter_files&#40;&#41;"| node_module_cls
+node_wheelbuilder -->|"module files"| node_add_file
+node_add_file -->|"sha256 rows"| node_write_record
+node_wheelbuilder -->|"editable=True"| node_add_pth
+node_wheelbuilder -->|"METADATA"| node_write_meta
+node_make_wheel -->|"from_ini_path&#40;&#41;"| node_wheelbuilder
+node_make_wheel -->|"ini info"| node_read_cfg
+node_prepare_meta -->|"dist-info METADATA"| node_write_meta
+node_prepare_meta -->|"entry points"| node_read_cfg
+node_build_wheel -->|"hook body"| node_make_wheel
+node_build_sdist -->|"hook body"| node_sdist_core
+node_requires_hook -->|"scan module"| node_ast_info
+node_installer -->|"--symlink / --pth-file"| node_install_directly
+node_installer -->|"default"| node_install_pip
+node_install_directly -->|"PEP 376"| node_write_distinfo
+node_install_directly -->|"source dir"| node_module_cls
+node_write_distinfo -->|"METADATA"| node_write_meta
+node_upload_main -->|"form fields"| node_post_data
+node_post_data -->|"reads fields"| node_metadata_cls
+node_upload_main -->|"pre-upload check"| node_validators
+
+click node_cli_main "https://github.com/pypa/flit/blob/main/flit/__init__.py"
+click node_build_main "https://github.com/pypa/flit/blob/main/flit/build.py"
+click node_unpack_tarball "https://github.com/pypa/flit/blob/main/flit/build.py"
+click node_requires_hook "https://github.com/pypa/flit/blob/main/flit_core/flit_core/buildapi.py"
+click node_prepare_meta "https://github.com/pypa/flit/blob/main/flit_core/flit_core/buildapi.py"
+click node_build_wheel "https://github.com/pypa/flit/blob/main/flit_core/flit_core/buildapi.py"
+click node_build_sdist "https://github.com/pypa/flit/blob/main/flit_core/flit_core/buildapi.py"
+click node_read_cfg "https://github.com/pypa/flit/blob/main/flit_core/flit_core/config.py"
+click node_prep_toml "https://github.com/pypa/flit/blob/main/flit_core/flit_core/config.py"
+click node_pep621 "https://github.com/pypa/flit/blob/main/flit_core/flit_core/config.py"
+click node_license_expr "https://github.com/pypa/flit/blob/main/flit_core/flit_core/config.py"
+click node_validators "https://github.com/pypa/flit/blob/main/flit/validate.py"
+click node_module_cls "https://github.com/pypa/flit/blob/main/flit_core/flit_core/common.py"
+click node_ast_info "https://github.com/pypa/flit/blob/main/flit_core/flit_core/common.py"
+click node_get_info "https://github.com/pypa/flit/blob/main/flit_core/flit_core/common.py"
+click node_metadata_cls "https://github.com/pypa/flit/blob/main/flit_core/flit_core/common.py"
+click node_write_meta "https://github.com/pypa/flit/blob/main/flit_core/flit_core/common.py"
+click node_versionno "https://github.com/pypa/flit/blob/main/flit_core/flit_core/versionno.py"
+click node_wheelbuilder "https://github.com/pypa/flit/blob/main/flit_core/flit_core/wheel.py"
+click node_add_file "https://github.com/pypa/flit/blob/main/flit_core/flit_core/wheel.py"
+click node_add_pth "https://github.com/pypa/flit/blob/main/flit_core/flit_core/wheel.py"
+click node_write_record "https://github.com/pypa/flit/blob/main/flit_core/flit_core/wheel.py"
+click node_make_wheel "https://github.com/pypa/flit/blob/main/flit_core/flit_core/wheel.py"
+click node_sdist_core "https://github.com/pypa/flit/blob/main/flit_core/flit_core/sdist.py"
+click node_select_files "https://github.com/pypa/flit/blob/main/flit_core/flit_core/sdist.py"
+click node_inc_exc "https://github.com/pypa/flit/blob/main/flit_core/flit_core/sdist.py"
+click node_clean_tar "https://github.com/pypa/flit/blob/main/flit_core/flit_core/sdist.py"
+click node_full_sdist "https://github.com/pypa/flit/blob/main/flit/sdist.py"
+click node_installer "https://github.com/pypa/flit/blob/main/flit/install.py"
+click node_install_directly "https://github.com/pypa/flit/blob/main/flit/install.py"
+click node_install_pip "https://github.com/pypa/flit/blob/main/flit/install.py"
+click node_write_distinfo "https://github.com/pypa/flit/blob/main/flit/install.py"
+click node_upload_main "https://github.com/pypa/flit/blob/main/flit/upload.py"
+click node_post_data "https://github.com/pypa/flit/blob/main/flit/upload.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cli_main,node_build_main,node_unpack_tarball,node_installer,node_install_directly,node_install_pip,node_write_distinfo toneBlue
+class node_requires_hook,node_prepare_meta,node_build_wheel,node_build_sdist,node_upload_main,node_post_data toneAmber
+class node_read_cfg,node_prep_toml,node_pep621,node_license_expr,node_validators toneMint
+class node_module_cls,node_ast_info,node_get_info,node_metadata_cls,node_write_meta,node_versionno toneRose
+class node_wheelbuilder,node_add_file,node_add_pth,node_write_record,node_make_wheel toneIndigo
+class node_sdist_core,node_select_files,node_inc_exc,node_clean_tar,node_full_sdist toneTeal
