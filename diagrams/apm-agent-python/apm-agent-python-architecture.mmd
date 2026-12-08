@@ -1,0 +1,145 @@
+flowchart TD
+
+subgraph group_entry["Client Entry"]
+  node_client["Client<br/>[base.py]"]
+  node_client_queue["Client.queue<br/>[base.py]"]
+  node_capture_exception["capture_exception<br/>[base.py]"]
+end
+
+subgraph group_tracing["Tracing Core"]
+  node_tracer["Tracer<br/>[traces.py]"]
+  node_transaction["Transaction<br/>[traces.py]"]
+  node_span["Span<br/>[traces.py]"]
+  node_dropped_span["DroppedSpan<br/>[traces.py]"]
+  node_capture_span["capture_span<br/>[traces.py]"]
+  node_child_duration["ChildDuration<br/>[traces.py]"]
+end
+
+subgraph group_context["Execution Context"]
+  node_execution_context["execution_context<br/>[traces.py]"]
+  node_contextvars_ctx["ContextVarsContext<br/>[contextvars.py]"]
+  node_threadlocal_ctx["ThreadLocalContext<br/>[threadlocal.py]"]
+end
+
+subgraph group_instrument["Instrumentation"]
+  node_instrument_control["instrument&#40;&#41;<br/>[control.py]"]
+  node_register["register<br/>[register.py]"]
+  node_abstract_module["AbstractInstrumentedModule<br/>[base.py]"]
+  node_flask_instr["FlaskInstrumentation<br/>[flask.py]"]
+  node_starlette_instr["StarletteInstrumentation<br/>[starlette.py]"]
+  node_dbapi2["DbApi2Instrumentation<br/>[dbapi2.py]"]
+  node_requests_instr["RequestsInstrumentation<br/>[requests.py]"]
+end
+
+subgraph group_contrib["Framework Contrib"]
+  node_flask_contrib["ElasticAPM &#40;Flask&#41;<br/>[__init__.py]"]
+  node_django_mw["TracingMiddleware<br/>[__init__.py]"]
+  node_asgi_mw["ASGITracingMiddleware<br/>[asgi.py]"]
+  node_starlette_contrib["ElasticAPM &#40;Starlette&#41;<br/>[__init__.py]"]
+  node_celery_contrib["Celery filter<br/>[__init__.py]"]
+end
+
+subgraph group_transport["Transport Thread"]
+  node_transport_base["Transport<br/>[base.py]"]
+  node_transport_queue["Transport.queue<br/>[base.py]"]
+  node_chilled_queue["ChilledQueue<br/>[base.py]"]
+  node_http_transport["HTTPTransport<br/>[http.py]"]
+end
+
+subgraph group_config["Config &amp; Options"]
+  node_config_table["Config options<br/>[__init__.py]"]
+  node_versioned_config["VersionedConfig<br/>[__init__.py]"]
+end
+
+subgraph group_events["Events &amp; Sanitizers"]
+  node_processors["Processors<br/>[processors.py]"]
+  node_exception_event["Exception<br/>[events.py]"]
+end
+
+node_client -->|"builds with queue_func"| node_tracer
+node_client -->|"import_string&#40;transport_class&#41;"| node_transport_base
+node_client -->|"load_processors&#40;&#41;"| node_processors
+node_client -->|"Config&#40;...&#41;"| node_config_table
+node_config_table -->|"wrapped as"| node_versioned_config
+node_client -->|"queue&#40;event_type, data&#41;"| node_client_queue
+node_client_queue -->|"_transport.queue&#40;&#41;"| node_transport_queue
+node_capture_exception -->|"Exception.capture"| node_exception_event
+node_capture_exception -->|"flush=not handled"| node_client_queue
+node_tracer -->|"Transaction&#40;...&#41;"| node_transaction
+node_tracer -->|"set_transaction&#40;&#41;"| node_execution_context
+node_transaction -->|"_begin_span&#40;&#41;"| node_span
+node_transaction -->|"budget exceeded"| node_dropped_span
+node_transaction -->|"child_ended&#40;&#41;"| node_child_duration
+node_span -->|"compression buffer"| node_child_duration
+node_capture_span -->|"handle_enter/exit"| node_span
+node_capture_span -->|"parent_id tag"| node_exception_event
+node_execution_context -->|"default impl"| node_contextvars_ctx
+node_execution_context -->|"monkeypatched fallback"| node_threadlocal_ctx
+node_instrument_control -->|"obj.instrument&#40;&#41;"| node_abstract_module
+node_register -->|"get_instrumentation_objects&#40;&#41;"| node_instrument_control
+node_flask_instr -->|"subclass"| node_abstract_module
+node_starlette_instr -->|"subclass"| node_abstract_module
+node_dbapi2 -->|"subclass"| node_abstract_module
+node_requests_instr -->|"subclass"| node_abstract_module
+node_abstract_module -->|"call&#40;&#41; wraps work"| node_capture_span
+node_abstract_module -->|"is_sampled check"| node_execution_context
+node_flask_contrib -->|"begin_transaction"| node_tracer
+node_django_mw -->|"begin/end"| node_tracer
+node_asgi_mw -->|"begin_transaction"| node_tracer
+node_asgi_mw -->|"except block"| node_capture_exception
+node_starlette_contrib -->|"wraps app"| node_asgi_mw
+node_celery_contrib -->|"task spans"| node_tracer
+node_transaction -->|"queue_func&#40;TRANSACTION&#41;"| node_client_queue
+node_transport_queue -->|"put&#40;chill=True&#41;"| node_chilled_queue
+node_transport_base -->|"get&#40;block, timeout&#41;"| node_chilled_queue
+node_transport_base -->|"_process_event&#40;&#41;"| node_processors
+node_transport_base -->|"_flush -&gt; send"| node_http_transport
+node_flask_contrib -->|"instrument&#40;&#41; on init"| node_abstract_module
+node_celery_contrib -->|"register_exception_tracking"| node_register
+
+click node_client "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/base.py"
+click node_client_queue "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/base.py"
+click node_capture_exception "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/base.py"
+click node_tracer "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/traces.py"
+click node_transaction "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/traces.py"
+click node_span "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/traces.py"
+click node_dropped_span "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/traces.py"
+click node_capture_span "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/traces.py"
+click node_child_duration "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/traces.py"
+click node_execution_context "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/traces.py"
+click node_contextvars_ctx "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/context/contextvars.py"
+click node_threadlocal_ctx "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/context/threadlocal.py"
+click node_instrument_control "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/instrumentation/control.py"
+click node_register "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/instrumentation/register.py"
+click node_abstract_module "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/instrumentation/packages/base.py"
+click node_flask_instr "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/instrumentation/packages/flask.py"
+click node_starlette_instr "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/instrumentation/packages/starlette.py"
+click node_dbapi2 "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/instrumentation/packages/dbapi2.py"
+click node_requests_instr "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/instrumentation/packages/requests.py"
+click node_flask_contrib "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/contrib/flask/__init__.py"
+click node_django_mw "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/contrib/django/middleware/__init__.py"
+click node_asgi_mw "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/contrib/asgi.py"
+click node_starlette_contrib "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/contrib/starlette/__init__.py"
+click node_celery_contrib "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/contrib/celery/__init__.py"
+click node_processors "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/processors.py"
+click node_exception_event "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/events.py"
+click node_transport_base "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/transport/base.py"
+click node_transport_queue "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/transport/base.py"
+click node_chilled_queue "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/transport/base.py"
+click node_http_transport "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/transport/http.py"
+click node_config_table "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/conf/__init__.py"
+click node_versioned_config "https://github.com/elastic/apm-agent-python/blob/main/elasticapm/conf/__init__.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_client,node_client_queue,node_capture_exception,node_config_table,node_versioned_config toneBlue
+class node_tracer,node_transaction,node_span,node_dropped_span,node_capture_span,node_child_duration,node_processors,node_exception_event toneAmber
+class node_execution_context,node_contextvars_ctx,node_threadlocal_ctx toneMint
+class node_instrument_control,node_register,node_abstract_module,node_flask_instr,node_starlette_instr,node_dbapi2,node_requests_instr toneRose
+class node_flask_contrib,node_django_mw,node_asgi_mw,node_starlette_contrib,node_celery_contrib toneIndigo
+class node_transport_base,node_transport_queue,node_chilled_queue,node_http_transport toneTeal
