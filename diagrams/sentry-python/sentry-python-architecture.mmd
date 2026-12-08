@@ -1,0 +1,131 @@
+flowchart TD
+
+subgraph group_entry["Init &amp; Public API"]
+  node_init_impl{{"_init&#40;&#41;"}}
+  node_api_capture["capture_event&#40;&#41;<br/>[api.py]"]
+end
+
+subgraph group_integrations["Framework Hooks"]
+  node_flask_integration["FlaskIntegration<br/>[flask.py]"]
+  node_django_integration["DjangoIntegration<br/>[__init__.py]"]
+  node_starlette_integration["StarletteIntegration<br/>[starlette.py]"]
+  node_fastapi_integration["FastApiIntegration<br/>[fastapi.py]"]
+  node_celery_integration["CeleryIntegration<br/>[__init__.py]"]
+  node_httpx_integration["HttpxIntegration<br/>[httpx.py]"]
+  node_logging_integration["LoggingIntegration<br/>[logging.py]"]
+  node_sqlalchemy_integration["SqlalchemyIntegration<br/>[sqlalchemy.py]"]
+end
+
+subgraph group_core["Scope &amp; Client"]
+  node_scope_capture["Scope.capture_event<br/>[scope.py]"]
+  node_scope_apply["Scope.apply_to_event<br/>[scope.py]"]
+  node_scope_breadcrumb["add_breadcrumb<br/>[scope.py]"]
+  node_client_capture{{"_Client.capture_event<br/>[client.py]"}}
+  node_client_prepare["_prepare_event<br/>[client.py]"]
+end
+
+subgraph group_hooks["Sampling &amp; Callbacks"]
+  node_client_sample["_should_sample_error<br/>[client.py]"]
+  node_client_before_send["before_send hook<br/>[client.py]"]
+  node_event_from_exception["event_from_exception<br/>[utils.py]"]
+end
+
+subgraph group_model["Envelope &amp; Serializer"]
+  node_envelope["Envelope<br/>[envelope.py]"]
+  node_envelope_item["Item<br/>[envelope.py]"]
+  node_serializer["serialize&#40;&#41;<br/>[serializer.py]"]
+end
+
+subgraph group_wire["Transport &amp; Worker"]
+  node_transport_base["Transport<br/>[transport.py]"]
+  node_http_transport["HttpTransport<br/>[transport.py]"]
+  node_async_transport["AsyncHttpTransport<br/>[transport.py]"]
+  node_rate_limits["_parse_rate_limits<br/>[transport.py]"]
+  node_background_worker["BackgroundWorker<br/>[worker.py]"]
+end
+
+subgraph group_tracing["Spans"]
+  node_start_span{{"start_span&#40;&#41;<br/>[traces.py]"}}
+  node_span["Span<br/>[traces.py]"]
+  node_tracing_utils["tracing_utils<br/>[tracing_utils.py]"]
+end
+
+subgraph group_utils["Defaults"]
+  node_consts[("DEFAULT_OPTIONS<br/>[consts.py]")]
+end
+
+node_init_impl -->|"reads defaults"| node_consts
+node_flask_integration -->|"on request exception"| node_event_from_exception
+node_django_integration -->|"on signal"| node_event_from_exception
+node_starlette_integration -->|"on ASGI error"| node_event_from_exception
+node_fastapi_integration -->|"extends"| node_starlette_integration
+node_celery_integration -->|"on task failure"| node_event_from_exception
+node_logging_integration -->|"on log record"| node_event_from_exception
+node_event_from_exception -->|"event + hint"| node_scope_capture
+node_api_capture -->|"get_current_scope"| node_scope_capture
+node_scope_capture -->|"delegates"| node_client_capture
+node_client_capture -->|"sample_rate check"| node_client_sample
+node_client_capture -->|"_prepare_event"| node_client_prepare
+node_client_prepare -->|"apply_to_event"| node_scope_apply
+node_scope_apply -->|"reads buffer"| node_scope_breadcrumb
+node_client_prepare -->|"may drop event"| node_client_before_send
+node_client_capture -->|"add_event"| node_envelope
+node_envelope -->|"contains"| node_envelope_item
+node_envelope_item -->|"json payload"| node_serializer
+node_envelope -->|"serialize&#40;&#41;"| node_serializer
+node_client_capture -->|"capture_envelope"| node_http_transport
+node_http_transport -->|"extends"| node_transport_base
+node_async_transport -->|"extends"| node_transport_base
+node_http_transport -->|"submit"| node_background_worker
+node_http_transport -->|"parses headers"| node_rate_limits
+node_consts -->|"queue size"| node_http_transport
+node_sqlalchemy_integration -->|"db spans"| node_span
+node_httpx_integration -->|"http spans"| node_span
+node_start_span -->|"creates"| node_span
+node_span -->|"uses helpers"| node_tracing_utils
+node_span -->|"transaction item"| node_envelope
+
+click node_init_impl "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/_init_implementation.py"
+click node_api_capture "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/api.py"
+click node_flask_integration "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/integrations/flask.py"
+click node_django_integration "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/integrations/django/__init__.py"
+click node_starlette_integration "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/integrations/starlette.py"
+click node_fastapi_integration "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/integrations/fastapi.py"
+click node_celery_integration "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/integrations/celery/__init__.py"
+click node_httpx_integration "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/integrations/httpx.py"
+click node_logging_integration "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/integrations/logging.py"
+click node_sqlalchemy_integration "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/integrations/sqlalchemy.py"
+click node_scope_capture "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/scope.py"
+click node_scope_apply "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/scope.py"
+click node_scope_breadcrumb "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/scope.py"
+click node_client_capture "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/client.py"
+click node_client_prepare "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/client.py"
+click node_client_sample "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/client.py"
+click node_client_before_send "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/client.py"
+click node_event_from_exception "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/utils.py"
+click node_envelope "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/envelope.py"
+click node_envelope_item "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/envelope.py"
+click node_serializer "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/serializer.py"
+click node_transport_base "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/transport.py"
+click node_http_transport "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/transport.py"
+click node_async_transport "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/transport.py"
+click node_rate_limits "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/transport.py"
+click node_background_worker "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/worker.py"
+click node_start_span "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/traces.py"
+click node_span "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/traces.py"
+click node_tracing_utils "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/tracing_utils.py"
+click node_consts "https://github.com/getsentry/sentry-python/blob/master/sentry_sdk/consts.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_init_impl,node_api_capture,node_start_span,node_span,node_tracing_utils toneBlue
+class node_flask_integration,node_django_integration,node_starlette_integration,node_fastapi_integration,node_celery_integration,node_httpx_integration,node_logging_integration,node_sqlalchemy_integration,node_consts toneAmber
+class node_scope_capture,node_scope_apply,node_scope_breadcrumb,node_client_capture,node_client_prepare toneMint
+class node_client_sample,node_client_before_send,node_event_from_exception toneRose
+class node_envelope,node_envelope_item,node_serializer toneIndigo
+class node_transport_base,node_http_transport,node_async_transport,node_rate_limits,node_background_worker toneTeal
