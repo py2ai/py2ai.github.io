@@ -1,0 +1,40 @@
+{
+  "owner": "open-telemetry",
+  "repo": "opentelemetry-python",
+  "branch": "main",
+  "groups": [
+    {"id": "api", "name": "API package", "label": "opentelemetry-api (interfaces and no-ops)"},
+    {"id": "ctx", "name": "Context layer", "label": "Context and propagation"},
+    {"id": "sdk", "name": "SDK package", "label": "opentelemetry-sdk (real implementation)"},
+    {"id": "export", "name": "Export chain", "label": "Processors and exporters"}
+  ],
+  "nodes": [
+    {"id": "api_span", "label": "Span (abstract)", "file": "span.py", "path": "opentelemetry-api/src/opentelemetry/trace/span.py", "group": "API package", "groupId": "api", "desc": "Abstract span contract: end, get_span_context, set_attribute, add_event, is_recording"},
+    {"id": "nonrecording_span", "label": "NonRecordingSpan", "file": "span.py", "path": "opentelemetry-api/src/opentelemetry/trace/span.py", "group": "API package", "groupId": "api", "desc": "The no-op API span: every mutation is pass, only get_span_context returns data"},
+    {"id": "api_provider", "label": "ProxyTracerProvider", "file": "__init__.py", "path": "opentelemetry-api/src/opentelemetry/trace/__init__.py", "group": "API package", "groupId": "api", "desc": "Global placeholder provider that forwards to the real provider once it is installed"},
+    {"id": "api_tracer", "label": "NoOpTracer.start_span", "file": "__init__.py", "path": "opentelemetry-api/src/opentelemetry/trace/__init__.py", "group": "API package", "groupId": "api", "desc": "Returns the parent NonRecordingSpan or INVALID_SPAN; never records anything"},
+    {"id": "ctx_runtime", "label": "ContextVarsRuntimeContext", "file": "contextvars_context.py", "path": "opentelemetry-api/src/opentelemetry/context/contextvars_context.py", "group": "Context layer", "groupId": "ctx", "desc": "Wraps one ContextVar holding the current Context; attach/get_current/detach"},
+    {"id": "span_propagation", "label": "get_current_span / set_span_in_context", "file": "__init__.py", "path": "opentelemetry-api/src/opentelemetry/trace/propagation/__init__.py", "group": "Context layer", "groupId": "ctx", "desc": "Stores spans under the _SPAN_KEY Context key and reads them back; INVALID_SPAN fallback"},
+    {"id": "sdk_provider", "label": "sdk TracerProvider", "file": "__init__.py", "path": "opentelemetry-sdk/src/opentelemetry/sdk/trace/__init__.py", "group": "SDK package", "groupId": "sdk", "desc": "Owns sampler, Resource, IdGenerator, SpanLimits, processor and a per-scope Tracer cache"},
+    {"id": "sdk_tracer", "label": "sdk Tracer.start_span", "file": "__init__.py", "path": "opentelemetry-sdk/src/opentelemetry/sdk/trace/__init__.py", "group": "SDK package", "groupId": "sdk", "desc": "Builds trace_id, calls sampler.should_sample, then returns a real span or NonRecordingSpan"},
+    {"id": "sampler", "label": "Sampler.should_sample", "file": "sampling.py", "path": "opentelemetry-sdk/src/opentelemetry/sdk/trace/sampling.py", "group": "SDK package", "groupId": "sdk", "desc": "Turns a Decision (DROP, RECORD_ONLY, RECORD_AND_SAMPLE) plus attributes and tracestate"},
+    {"id": "sdk_span", "label": "sdk Span (recording)", "file": "__init__.py", "path": "opentelemetry-sdk/src/opentelemetry/sdk/trace/__init__.py", "group": "SDK package", "groupId": "sdk", "desc": "Mutable span that stores attributes/events/links and hands a ReadableSpan to processors on end()"},
+    {"id": "bsp", "label": "BatchSpanProcessor", "file": "__init__.py", "path": "opentelemetry-sdk/src/opentelemetry/sdk/trace/export/__init__.py", "group": "Export chain", "groupId": "export", "desc": "on_end drops unsampled spans, then emits the rest into a background queue"},
+    {"id": "batch_processor", "label": "BatchProcessor.emit", "file": "__init__.py", "path": "opentelemetry-sdk/src/opentelemetry/sdk/_shared_internal/__init__.py", "group": "Export chain", "groupId": "export", "desc": "Bounded deque plus daemon worker thread; shared by span and log batching"}
+  ],
+  "edges": [
+    {"from": "api_provider", "to": "sdk_provider", "label": "set_tracer_provider (once)"},
+    {"from": "sdk_provider", "to": "sdk_tracer", "label": "get_tracer"},
+    {"from": "sdk_tracer", "to": "sampler", "label": "should_sample"},
+    {"from": "sampler", "to": "sdk_span", "label": "RECORD_AND_SAMPLE"},
+    {"from": "sdk_tracer", "to": "nonrecording_span", "label": "DROP or disabled"},
+    {"from": "sdk_span", "to": "api_span", "label": "implements"},
+    {"from": "nonrecording_span", "to": "api_span", "label": "no-op subclass"},
+    {"from": "sdk_span", "to": "bsp", "label": "on_end"},
+    {"from": "bsp", "to": "batch_processor", "label": "emit"},
+    {"from": "ctx_runtime", "to": "span_propagation", "label": "attach / detach"},
+    {"from": "span_propagation", "to": "api_span", "label": "current span lookup"},
+    {"from": "api_tracer", "to": "span_propagation", "label": "get_current_span"},
+    {"from": "api_tracer", "to": "nonrecording_span", "label": "constructs"}
+  ]
+}
