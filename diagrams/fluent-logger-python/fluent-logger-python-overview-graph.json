@@ -1,0 +1,40 @@
+{
+  "owner": "fluent",
+  "repo": "fluent-logger-python",
+  "branch": "master",
+  "groups": [
+    {"id": "g1", "name": "client_api", "label": "Client API"},
+    {"id": "g2", "name": "wire_format", "label": "Wire Encoding"},
+    {"id": "g3", "name": "delivery", "label": "Delivery & Retry"},
+    {"id": "g4", "name": "async_mode", "label": "Async Thread"},
+    {"id": "g5", "name": "testing", "label": "Test Harness"}
+  ],
+  "nodes": [
+    {"id": "api_sender", "label": "FluentSender", "file": "sender", "path": "fluent/sender.py", "group": "g1", "groupId": "g1", "desc": "FluentSender.emit() stamps the time, builds a packet, and hands the bytes to the socket layer."},
+    {"id": "api_handler", "label": "FluentHandler", "file": "handler", "path": "fluent/handler.py", "group": "g1", "groupId": "g1", "desc": "FluentHandler bridges logging.Handler into the sender, lazily creating one shared FluentSender."},
+    {"id": "formatter", "label": "FluentRecordFormatter", "file": "formatter", "path": "fluent/handler.py", "group": "g1", "groupId": "g1", "desc": "FluentRecordFormatter turns a LogRecord into a dict, merging a JSON message body when present."},
+    {"id": "event_api", "label": "Event Wrapper", "file": "event", "path": "fluent/event.py", "group": "g1", "groupId": "g1", "desc": "event.Event keeps a module-global sender so callers can log one line without wiring a sender object."},
+    {"id": "packet", "label": "_make_packet", "file": "packet", "path": "fluent/sender.py", "group": "g2", "groupId": "g2", "desc": "_make_packet joins tag and label, then msgpack.packb() encodes the (tag, time, record) array."},
+    {"id": "event_time", "label": "EventTime", "file": "event_time", "path": "fluent/sender.py", "group": "g2", "groupId": "g2", "desc": "EventTime is a msgpack ExtType code 0 carrying packed 4-byte seconds and 4-byte nanoseconds."},
+    {"id": "send_internal", "label": "_send_internal", "file": "send_internal", "path": "fluent/sender.py", "group": "g3", "groupId": "g3", "desc": "_send_internal prepends leftover pending bytes, retries once, and parks the payload on OSError."},
+    {"id": "send_data", "label": "_send_data", "file": "send_data", "path": "fluent/sender.py", "group": "g3", "groupId": "g3", "desc": "_send_data loops over socket.send() until every byte is written, checking for a broken peer first."},
+    {"id": "reconnect", "label": "_reconnect", "file": "reconnect", "path": "fluent/sender.py", "group": "g3", "groupId": "g3", "desc": "_reconnect opens an AF_UNIX or AF_INET stream socket with TCP_NODELAY and a 3 second timeout."},
+    {"id": "async_sender", "label": "Async FluentSender", "file": "async_sender", "path": "fluent/asyncsender.py", "group": "g4", "groupId": "g4", "desc": "asyncsender.FluentSender overrides _send() to enqueue bytes, leaving network I/O to a daemon thread."},
+    {"id": "send_loop", "label": "_send_loop", "file": "send_loop", "path": "fluent/asyncsender.py", "group": "g4", "groupId": "g4", "desc": "_send_loop drains the queue and reuses the parent _send_internal, stopping on a tombstone object."},
+    {"id": "mock_server", "label": "MockRecvServer", "file": "mock_server", "path": "tests/mockserver.py", "group": "g5", "groupId": "g5", "desc": "MockRecvServer listens on a threaded socket and decodes the stream with msgpack.Unpacker for assertions."}
+  ],
+  "edges": [
+    {"from": "api_handler", "to": "formatter", "label": "format LogRecord"},
+    {"from": "api_handler", "to": "api_sender", "label": "emit_with_time"},
+    {"from": "event_api", "to": "api_sender", "label": "global sender"},
+    {"from": "api_sender", "to": "packet", "label": "build array"},
+    {"from": "packet", "to": "event_time", "label": "nanosecond time"},
+    {"from": "api_sender", "to": "send_internal", "label": "encoded bytes"},
+    {"from": "send_internal", "to": "send_data", "label": "flush buffer"},
+    {"from": "send_data", "to": "reconnect", "label": "open socket"},
+    {"from": "async_sender", "to": "send_loop", "label": "worker thread"},
+    {"from": "send_loop", "to": "send_internal", "label": "parent retry"},
+    {"from": "async_sender", "to": "api_sender", "label": "inherits API"},
+    {"from": "send_data", "to": "mock_server", "label": "framed stream"}
+  ]
+}
