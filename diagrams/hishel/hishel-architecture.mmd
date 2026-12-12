@@ -1,0 +1,142 @@
+flowchart TD
+
+subgraph group_entry["Entry points"]
+  node_cache_client["CacheClient<br/>[_sync.py]"]
+  node_async_client["AsyncCacheClient<br/>[_async.py]"]
+  node_cache_adapter["CacheAdapter<br/>[_adapter.py]"]
+  node_asgi_middleware["ASGICacheMiddleware<br/>[_middleware.py]"]
+  node_fastapi_cache["fastapi.cache<br/>[_cache.py]"]
+end
+
+subgraph group_transport["Transport layer"]
+  node_cache_transport["CacheTransport<br/>[_sync.py]"]
+  node_async_transport["AsyncCacheTransport<br/>[_async.py]"]
+  node_cache_config["CacheConfig<br/>[_sync.py]"]
+  node_response_stream["_ResponseStream<br/>[_sync.py]"]
+end
+
+subgraph group_states["State machine"]
+  node_rfc_driver["handle_request_with_rfc<br/>[_sync_rfc.py]"]
+  node_state_base["State<br/>[_spec.py]"]
+  node_idle_state["IdleClient<br/>[_spec.py]"]
+  node_cache_miss["CacheMiss<br/>[_spec.py]"]
+  node_revalidate_state["NeedRevalidation<br/>[_spec.py]"]
+  node_need_update["NeedToBeUpdated<br/>[_spec.py]"]
+  node_from_cache["FromCache<br/>[_spec.py]"]
+  node_store_and_use["StoreAndUse<br/>[_spec.py]"]
+  node_could_not_store["CouldNotBeStored<br/>[_spec.py]"]
+  node_invalidate["InvalidateEntries<br/>[_spec.py]"]
+end
+
+subgraph group_rules["RFC 9111 rules"]
+  node_freshness_lifetime["get_freshness_lifetime<br/>[_spec.py]"]
+  node_get_age["get_age<br/>[_spec.py]"]
+  node_heuristic["get_heuristic_freshness<br/>[_spec.py]"]
+  node_conditional["make_conditional_request<br/>[_spec.py]"]
+  node_vary_match["vary_headers_match<br/>[_spec.py]"]
+end
+
+subgraph group_storages["Storage backends"]
+  node_storage_base["BaseStorage<br/>[_sync_base.py]"]
+  node_async_base["AsyncBaseStorage<br/>[_async_base.py]"]
+  node_sqlite["SqliteStorage<br/>[_sync_sqlite.py]"]
+  node_redis["RedisStorage<br/>[_sync_redis.py]"]
+end
+
+subgraph group_format["Models and format"]
+  node_packer["pack<br/>[_packing.py]"]
+  node_unpacker["unpack<br/>[_packing.py]"]
+  node_headers["Headers<br/>[_headers.py]"]
+  node_cache_control["parse_cache_control<br/>[_headers.py]"]
+  node_models["Entry<br/>[models.py]"]
+end
+
+node_cache_client -->|"installs"| node_cache_transport
+node_async_client -->|"installs"| node_async_transport
+node_cache_transport -->|"merges overrides"| node_cache_config
+node_async_transport -->|"merges overrides"| node_cache_config
+node_cache_transport -->|"calls send&#40;&#41;"| node_rfc_driver
+node_async_transport -->|"awaits send&#40;&#41;"| node_rfc_driver
+node_cache_adapter -->|"calls"| node_rfc_driver
+node_asgi_middleware -->|"calls"| node_rfc_driver
+node_cache_transport -->|"wraps the answer"| node_response_stream
+node_rfc_driver -->|"first state"| node_idle_state
+node_rfc_driver -->|"on miss"| node_cache_miss
+node_rfc_driver -->|"on stale"| node_revalidate_state
+node_rfc_driver -->|"creates entry"| node_store_and_use
+node_rfc_driver -->|"returns as is"| node_could_not_store
+node_rfc_driver -->|"returns entry"| node_from_cache
+node_rfc_driver -->|"updates headers"| node_need_update
+node_rfc_driver -->|"removes entries"| node_invalidate
+node_idle_state -->|"subclass"| node_state_base
+node_cache_miss -->|"subclass"| node_state_base
+node_revalidate_state -->|"subclass"| node_state_base
+node_idle_state -->|"asks freshness"| node_freshness_lifetime
+node_idle_state -->|"asks age"| node_get_age
+node_idle_state -->|"filters entries"| node_vary_match
+node_revalidate_state -->|"builds request"| node_conditional
+node_revalidate_state -->|"304"| node_need_update
+node_need_update -->|"next&#40;&#41;"| node_from_cache
+node_freshness_lifetime -->|"fallback"| node_heuristic
+node_rfc_driver -->|"uses contract"| node_storage_base
+node_storage_base -->|"implemented by"| node_sqlite
+node_storage_base -->|"implemented by"| node_redis
+node_async_base -->|"generated from"| node_storage_base
+node_sqlite -->|"writes"| node_packer
+node_sqlite -->|"reads"| node_unpacker
+node_redis -->|"writes"| node_packer
+node_redis -->|"reads"| node_unpacker
+node_packer -->|"serialises"| node_headers
+node_packer -->|"takes"| node_models
+node_unpacker -->|"builds"| node_models
+node_freshness_lifetime -->|"parses directives"| node_cache_control
+node_idle_state -->|"parses request"| node_cache_control
+node_fastapi_cache -->|"writes directives"| node_headers
+
+click node_cache_client "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/httpx/_sync.py"
+click node_async_client "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/httpx/_async.py"
+click node_cache_adapter "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/requests/_adapter.py"
+click node_asgi_middleware "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/asgi/_middleware.py"
+click node_fastapi_cache "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/fastapi/_cache.py"
+click node_cache_transport "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/httpx/_sync.py"
+click node_async_transport "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/httpx/_async.py"
+click node_cache_config "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/httpx/_sync.py"
+click node_response_stream "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/httpx/_sync.py"
+click node_rfc_driver "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_sync_rfc.py"
+click node_state_base "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_idle_state "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_cache_miss "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_revalidate_state "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_need_update "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_from_cache "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_store_and_use "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_could_not_store "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_invalidate "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_freshness_lifetime "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_get_age "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_heuristic "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_conditional "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_vary_match "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_spec.py"
+click node_storage_base "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_storages/_sync_base.py"
+click node_async_base "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_storages/_async_base.py"
+click node_sqlite "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_storages/_sync_sqlite.py"
+click node_redis "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_storages/_sync_redis.py"
+click node_packer "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_storages/_packing.py"
+click node_unpacker "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_storages/_packing.py"
+click node_headers "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_headers.py"
+click node_cache_control "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/_headers.py"
+click node_models "https://github.com/karpetrosyan/hishel/blob/master/src/hishel/_core/models.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cache_client,node_async_client,node_cache_adapter,node_asgi_middleware,node_fastapi_cache toneBlue
+class node_cache_transport,node_async_transport,node_cache_config,node_response_stream toneAmber
+class node_rfc_driver,node_state_base,node_idle_state,node_cache_miss,node_revalidate_state,node_need_update,node_from_cache,node_store_and_use,node_could_not_store,node_invalidate toneMint
+class node_freshness_lifetime,node_get_age,node_heuristic,node_conditional,node_vary_match toneRose
+class node_storage_base,node_async_base,node_sqlite,node_redis toneIndigo
+class node_packer,node_unpacker,node_headers,node_cache_control,node_models toneTeal
