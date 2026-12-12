@@ -1,0 +1,80 @@
+flowchart TD
+
+subgraph group_api["Public Surface"]
+  node_memoize["memoize&#40;&#41;<br/>[core.py]"]
+end
+
+subgraph group_core["Cache Engine"]
+  node_cache_api["Cache<br/>[core.py]"]
+  node_settings["Settings &amp; DEFAULT_SETTINGS<br/>[core.py]"]
+  node_transact["transact / _transact<br/>[core.py]"]
+  node_rowio["_row_insert / _row_update<br/>[core.py]"]
+end
+
+subgraph group_schema["SQLite Schema"]
+  node_cache_table["Cache table<br/>[core.py]"]
+end
+
+subgraph group_valueio["Value Serialization"]
+  node_disk_io["Disk<br/>[core.py]"]
+end
+
+subgraph group_files["File Sharding"]
+  node_file_shard[".val files<br/>[core.py]"]
+end
+
+subgraph group_upkeep["Eviction &amp; Upkeep"]
+  node_eviction["EVICTION_POLICY / _cull<br/>[core.py]"]
+  node_upkeep["expire / cull / check<br/>[core.py]"]
+end
+
+subgraph group_layers["Higher Layers"]
+  node_fanout["FanoutCache<br/>[fanout.py]"]
+  node_containers["Deque / Index<br/>[persistent.py]"]
+end
+
+node_cache_api -->|"reads limits"| node_settings
+node_cache_api -->|"writes take lock"| node_transact
+node_transact -->|"inside txn"| node_rowio
+node_rowio -->|"store and fetch"| node_disk_io
+node_disk_io -->|"large values"| node_file_shard
+node_disk_io -->|"inline BLOB"| node_cache_table
+node_rowio -->|"SQL rows"| node_cache_table
+node_rowio -->|"cull after write"| node_eviction
+node_eviction -->|"DELETE by rowid"| node_cache_table
+node_eviction -->|"cleanup filename"| node_file_shard
+node_cache_table -->|"size and count triggers"| node_settings
+node_upkeep -->|"expire then policy"| node_eviction
+node_upkeep -->|"unlink .val"| node_file_shard
+node_cache_api -->|"exposes decorator"| node_memoize
+node_fanout -->|"N shards"| node_cache_api
+node_fanout -->|"named children"| node_containers
+node_containers -->|"wraps one Cache"| node_cache_api
+node_cache_api -->|"cull and expire verbs"| node_upkeep
+
+click node_cache_api "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_memoize "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_settings "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_transact "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_rowio "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_cache_table "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_disk_io "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_file_shard "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_eviction "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_upkeep "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_fanout "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/fanout.py"
+click node_containers "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/persistent.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_memoize,node_fanout,node_containers toneBlue
+class node_cache_api,node_settings,node_transact,node_rowio toneAmber
+class node_cache_table toneMint
+class node_disk_io toneRose
+class node_file_shard toneIndigo
+class node_eviction,node_upkeep toneTeal

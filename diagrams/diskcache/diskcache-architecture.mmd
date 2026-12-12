@@ -1,0 +1,150 @@
+flowchart TD
+
+subgraph group_api["Public Surface"]
+  node_cache_class["Cache<br/>[core.py]"]
+  node_cache_get["Cache.get<br/>[core.py]"]
+  node_cache_set["Cache.set<br/>[core.py]"]
+  node_memoize["Cache.memoize<br/>[core.py]"]
+end
+
+subgraph group_queue["Queue Verbs"]
+  node_push["Cache.push<br/>[core.py]"]
+  node_pull["Cache.pull<br/>[core.py]"]
+end
+
+subgraph group_engine["Row Engine"]
+  node_disk_hash["Disk.hash<br/>[core.py]"]
+  node_disk_store["Disk.store<br/>[core.py]"]
+  node_disk_fetch["Disk.fetch<br/>[core.py]"]
+  node_row_insert["_row_insert<br/>[core.py]"]
+  node_row_update["_row_update<br/>[core.py]"]
+end
+
+subgraph group_txn["Transactions"]
+  node_transact["Cache.transact<br/>[core.py]"]
+  node_transact_impl["_transact<br/>[core.py]"]
+  node_sql_retry["_sql_retry<br/>[core.py]"]
+end
+
+subgraph group_schema["SQLite Schema"]
+  node_settings_table["Settings table<br/>[core.py]"]
+  node_cache_table["Cache table<br/>[core.py]"]
+  node_key_index["Cache_key_raw<br/>[core.py]"]
+  node_size_triggers["Metadata triggers<br/>[core.py]"]
+end
+
+subgraph group_policy["Eviction Policy"]
+  node_default_settings["DEFAULT_SETTINGS<br/>[core.py]"]
+  node_eviction_policy["EVICTION_POLICY<br/>[core.py]"]
+  node_cull_inline["_cull<br/>[core.py]"]
+  node_expire["Cache.expire<br/>[core.py]"]
+  node_cull["Cache.cull<br/>[core.py]"]
+  node_volume["Cache.volume<br/>[core.py]"]
+end
+
+subgraph group_files["File Sharding"]
+  node_filename["Disk.filename<br/>[core.py]"]
+  node_write_file["Disk._write<br/>[core.py]"]
+  node_remove_file["Disk.remove<br/>[core.py]"]
+end
+
+subgraph group_layers["Higher Layers"]
+  node_fanout["FanoutCache<br/>[fanout.py]"]
+  node_shard_pick["shard selection<br/>[fanout.py]"]
+  node_deque["Deque<br/>[persistent.py]"]
+  node_index["Index<br/>[persistent.py]"]
+end
+
+node_cache_class -->|"set&#40;&#41;"| node_cache_set
+node_cache_class -->|"get&#40;&#41;"| node_cache_get
+node_cache_class -->|"queue API"| node_push
+node_cache_class -->|"seeds settings"| node_default_settings
+node_cache_set -->|"one write txn"| node_transact_impl
+node_cache_set -->|"encode value"| node_disk_store
+node_cache_set -->|"insert row"| node_row_insert
+node_cache_set -->|"evict after write"| node_cull_inline
+node_cache_get -->|"decode value"| node_disk_fetch
+node_cache_get -->|"access stamps"| node_row_update
+node_cache_get -->|"select key raw"| node_cache_table
+node_push -->|"monotonic key"| node_row_insert
+node_pull -->|"atomic pop"| node_transact_impl
+node_memoize -->|"cache lookup"| node_cache_get
+node_memoize -->|"store result"| node_cache_set
+node_transact -->|"thin wrapper"| node_transact_impl
+node_transact_impl -->|"begin immediate"| node_sql_retry
+node_transact_impl -->|"commit rollback"| node_cache_table
+node_transact_impl -->|"post commit unlink"| node_remove_file
+node_row_insert -->|"insert"| node_cache_table
+node_row_insert -->|"after insert"| node_size_triggers
+node_row_update -->|"update rowid"| node_cache_table
+node_cache_table -->|"unique key raw"| node_key_index
+node_cache_table -->|"count and size"| node_size_triggers
+node_size_triggers -->|"value plus one"| node_settings_table
+node_settings_table -->|"persisted overrides"| node_default_settings
+node_eviction_policy -->|"chosen by name"| node_default_settings
+node_cull_inline -->|"policy query"| node_eviction_policy
+node_cull_inline -->|"expired slice"| node_cache_table
+node_cull -->|"expire now"| node_expire
+node_cull -->|"while over limit"| node_volume
+node_cull -->|"policy query"| node_eviction_policy
+node_expire -->|"expire_time range"| node_cache_table
+node_cull_inline -->|"cleanup filename"| node_remove_file
+node_cache_set -->|"shard hint"| node_disk_hash
+node_shard_pick -->|"adler32 modulo"| node_disk_hash
+node_fanout -->|"hash per key"| node_shard_pick
+node_fanout -->|"eight shards"| node_cache_class
+node_fanout -->|"cache.deque"| node_deque
+node_fanout -->|"cache.index"| node_index
+node_deque -->|"append and appendleft"| node_push
+node_deque -->|"pop and popleft"| node_pull
+node_index -->|"setitem"| node_cache_set
+node_index -->|"getitem"| node_cache_get
+node_disk_store -->|"pick path"| node_filename
+node_filename -->|"mkdir and write"| node_write_file
+node_disk_store -->|"inline when small"| node_cache_table
+
+click node_cache_class "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_cache_get "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_cache_set "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_memoize "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_push "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_pull "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_disk_hash "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_disk_store "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_disk_fetch "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_row_insert "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_row_update "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_transact "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_transact_impl "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_sql_retry "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_settings_table "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_cache_table "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_key_index "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_size_triggers "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_default_settings "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_eviction_policy "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_cull_inline "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_expire "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_cull "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_volume "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_filename "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_write_file "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_remove_file "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/core.py"
+click node_fanout "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/fanout.py"
+click node_shard_pick "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/fanout.py"
+click node_deque "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/persistent.py"
+click node_index "https://github.com/grantjenks/python-diskcache/blob/master/diskcache/persistent.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cache_class,node_cache_get,node_cache_set,node_memoize,node_filename,node_write_file,node_remove_file toneBlue
+class node_push,node_pull,node_fanout,node_shard_pick,node_deque,node_index toneAmber
+class node_disk_hash,node_disk_store,node_disk_fetch,node_row_insert,node_row_update toneMint
+class node_transact,node_transact_impl,node_sql_retry toneRose
+class node_settings_table,node_cache_table,node_key_index,node_size_triggers toneIndigo
+class node_default_settings,node_eviction_policy,node_cull_inline,node_expire,node_cull,node_volume toneTeal
