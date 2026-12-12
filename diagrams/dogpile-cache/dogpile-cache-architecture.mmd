@@ -1,0 +1,152 @@
+flowchart TD
+
+subgraph group_region_api["CacheRegion surface &#40;dogpile/cache/region.py&#41;"]
+  node_cache_region{{"CacheRegion<br/>[region.py]"}}
+  node_configure["configure&#40;&#41;<br/>[region.py]"]
+  node_wrap["wrap&#40;&#41;<br/>[region.py]"]
+  node_get["get&#40;&#41;<br/>[region.py]"]
+  node_get_or_create["get_or_create&#40;&#41;<br/>[region.py]"]
+  node_get_or_create_multi["get_or_create_multi&#40;&#41;<br/>[region.py]"]
+  node_cache_on_arguments["cache_on_arguments&#40;&#41;<br/>[region.py]"]
+  node_cache_multi_on_arguments["cache_multi_on_arguments&#40;&#41;<br/>[region.py]"]
+  node_actual_backend["actual_backend<br/>[region.py]"]
+  node_async_creator["async_creator&#40;&#41;<br/>[region.py]"]
+  node_create_mutex["_create_mutex&#40;&#41;<br/>[region.py]"]
+  node_serialize_elements["_serialize_cached_value_elements&#40;&#41;<br/>[region.py]"]
+end
+
+subgraph group_lock_core["Dogpile lock and per-key mutexes &#40;lock.py / nameregistry.py&#41;"]
+  node_lock_class{{"Lock<br/>[lock.py]"}}
+  node_lock_enter["_enter&#40;&#41;<br/>[lock.py]"]
+  node_enter_create["_enter_create&#40;&#41;<br/>[lock.py]"]
+  node_is_expired["_is_expired&#40;&#41;<br/>[lock.py]"]
+  node_need_regen["NeedRegenerationException<br/>[lock.py]"]
+  node_name_registry["NameRegistry<br/>[nameregistry.py]"]
+end
+
+subgraph group_key_layer["Key derivation and mangling &#40;dogpile/cache/util.py&#41;"]
+  node_function_key_generator["function_key_generator<br/>[util.py]"]
+  node_sha1_mangle_key["sha1_mangle_key<br/>[util.py]"]
+end
+
+subgraph group_storage_contract["Backend contract and value types &#40;dogpile/cache/api.py&#41;"]
+  node_cache_backend{{"CacheBackend<br/>[api.py]"}}
+  node_cached_value["CachedValue<br/>[api.py]"]
+  node_no_value["NO_VALUE<br/>[api.py]"]
+  node_get_mutex["get_mutex&#40;&#41;<br/>[api.py]"]
+  node_default_serialization["DefaultSerialization<br/>[api.py]"]
+end
+
+subgraph group_backends_impl["Concrete backends and the proxy chain"]
+  node_memory_backend[("MemoryBackend<br/>[memory.py]")]
+  node_memory_pickle[("MemoryPickleBackend<br/>[memory.py]")]
+  node_redis_backend[("RedisBackend<br/>[redis.py]")]
+  node_redis_lock_wrapper["_RedisLockWrapper<br/>[redis.py]"]
+  node_dbm_backend[("DBMBackend<br/>[file.py]")]
+  node_proxy_backend["ProxyBackend<br/>[proxy.py]"]
+end
+
+subgraph group_plugin_layer["Backend registry &#40;PluginLoader&#41;"]
+  node_plugin_loader["PluginLoader<br/>[langhelpers.py]"]
+  node_register_backend["register_backend&#40;&#41;<br/>[__init__.py]"]
+end
+
+subgraph group_invalidation["Region invalidation strategy"]
+  node_default_invalidation["DefaultInvalidationStrategy<br/>[region.py]"]
+end
+
+node_cache_region -->|"backend bound once"| node_configure
+node_configure -->|"resolves the backend name"| node_plugin_loader
+node_register_backend -->|"fills the registry at import"| node_plugin_loader
+node_configure -->|"registry created per region"| node_create_mutex
+node_name_registry -->|"creator per key identifier"| node_create_mutex
+node_configure -->|"applies wrap= in reversed order"| node_wrap
+node_wrap -->|"proxy.wrap&#40;backend&#41;"| node_proxy_backend
+node_proxy_backend -->|"delegates to .proxied"| node_cache_backend
+node_cache_region -->|"get&#40;key&#41;"| node_get
+node_cache_region -->|"read-through path"| node_get_or_create
+node_cache_region -->|"batch path"| node_get_or_create_multi
+node_cache_region -->|"decorator factory"| node_cache_on_arguments
+node_cache_region -->|"batch decorator"| node_cache_multi_on_arguments
+node_cache_on_arguments -->|"key from module, name, args"| node_function_key_generator
+node_cache_on_arguments -->|"delegates"| node_get_or_create
+node_cache_multi_on_arguments -->|"delegates"| node_get_or_create_multi
+node_get -->|"backend.get / get_serialized"| node_cache_backend
+node_get_or_create -->|"read, then write"| node_cache_backend
+node_get_or_create -->|"key_mangler applied first"| node_sha1_mangle_key
+node_get_or_create -->|"wraps the whole lookup"| node_lock_class
+node_get_or_create_multi -->|"one Lock per missing key"| node_lock_class
+node_lock_class -->|"__enter__ runs _enter"| node_lock_enter
+node_lock_enter -->|"decides who creates"| node_enter_create
+node_enter_create -->|"age vs expiretime"| node_is_expired
+node_lock_enter -->|"raised by the getter"| node_need_regen
+node_enter_create -->|"acquire&#40;False&#41; when stale"| node_get_mutex
+node_get_mutex -->|"distributed_lock=True"| node_redis_lock_wrapper
+node_cache_backend -->|"optional hook, default None"| node_get_mutex
+node_cache_backend -->|"get returns CachedValue or NO_VALUE"| node_cached_value
+node_cached_value -->|"miss sentinel"| node_no_value
+node_cache_backend -->|"subclass"| node_memory_backend
+node_cache_backend -->|"subclass"| node_dbm_backend
+node_cache_backend -->|"subclass"| node_redis_backend
+node_memory_pickle -->|"adds serialization"| node_memory_backend
+node_memory_backend -->|"stores the tuple as-is"| node_cached_value
+node_redis_backend -->|"get_mutex override"| node_redis_lock_wrapper
+node_redis_backend -->|"BytesBackend pickles"| node_default_serialization
+node_get_or_create -->|"when async_creation_runner is set"| node_async_creator
+node_async_creator -->|"releases the mutex later"| node_lock_class
+node_cache_region -->|"region_invalidator"| node_default_invalidation
+node_default_invalidation -->|"hard and soft gates on ct"| node_get
+node_get_or_create -->|"payload and metadata to bytes"| node_serialize_elements
+node_serialize_elements -->|"ct plus value_version 2"| node_cached_value
+node_get_or_create_multi -->|"batch encoding"| node_serialize_elements
+node_cache_region -->|"peels the proxy chain"| node_actual_backend
+node_actual_backend -->|"walks .proxied"| node_proxy_backend
+
+click node_cache_region "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/region.py"
+click node_configure "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/region.py"
+click node_wrap "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/region.py"
+click node_get "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/region.py"
+click node_get_or_create "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/region.py"
+click node_get_or_create_multi "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/region.py"
+click node_cache_on_arguments "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/region.py"
+click node_cache_multi_on_arguments "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/region.py"
+click node_actual_backend "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/region.py"
+click node_async_creator "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/region.py"
+click node_create_mutex "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/region.py"
+click node_serialize_elements "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/region.py"
+click node_lock_class "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/lock.py"
+click node_lock_enter "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/lock.py"
+click node_enter_create "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/lock.py"
+click node_is_expired "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/lock.py"
+click node_need_regen "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/lock.py"
+click node_name_registry "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/util/nameregistry.py"
+click node_function_key_generator "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/util.py"
+click node_sha1_mangle_key "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/util.py"
+click node_cache_backend "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/api.py"
+click node_cached_value "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/api.py"
+click node_no_value "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/api.py"
+click node_get_mutex "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/api.py"
+click node_default_serialization "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/api.py"
+click node_memory_backend "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/backends/memory.py"
+click node_memory_pickle "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/backends/memory.py"
+click node_redis_backend "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/backends/redis.py"
+click node_redis_lock_wrapper "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/backends/redis.py"
+click node_dbm_backend "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/backends/file.py"
+click node_proxy_backend "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/proxy.py"
+click node_plugin_loader "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/util/langhelpers.py"
+click node_register_backend "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/backends/__init__.py"
+click node_default_invalidation "https://github.com/sqlalchemy/dogpile.cache/blob/main/dogpile/cache/region.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cache_region,node_configure,node_wrap,node_get,node_get_or_create,node_get_or_create_multi,node_cache_on_arguments,node_cache_multi_on_arguments,node_actual_backend,node_async_creator,node_create_mutex,node_serialize_elements,node_default_invalidation toneBlue
+class node_lock_class,node_lock_enter,node_enter_create,node_is_expired,node_need_regen,node_name_registry toneAmber
+class node_function_key_generator,node_sha1_mangle_key toneMint
+class node_cache_backend,node_cached_value,node_no_value,node_get_mutex,node_default_serialization toneRose
+class node_memory_backend,node_memory_pickle,node_redis_backend,node_redis_lock_wrapper,node_dbm_backend,node_proxy_backend toneIndigo
+class node_plugin_loader,node_register_backend toneTeal
