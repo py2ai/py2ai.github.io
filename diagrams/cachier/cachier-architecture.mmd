@@ -1,0 +1,142 @@
+flowchart TD
+
+subgraph group_g_entry["Decorator and wrapper object"]
+  node_dec["cachier&#40;&#41;<br/>[core.py]"]
+  node_wrapper["func_wrapper<br/>[core.py]"]
+end
+
+subgraph group_g_flow["Sync and async call path with staleness"]
+  node_call["_call<br/>[core.py]"]
+  node_async_call["_call_async<br/>[core.py]"]
+  node_convert["_convert_args_kwargs<br/>[core.py]"]
+  node_calc["_calc_entry<br/>[core.py]"]
+  node_fresh["freshness test<br/>[core.py]"]
+  node_maxage["min&#40;stale_after, max_age&#41;<br/>[core.py]"]
+  node_nexttime["next_time branch<br/>[core.py]"]
+  node_bg["_get_executor&#40;&#41;.submit<br/>[core.py]"]
+end
+
+subgraph group_g_cfg["Params, global defaults, CacheEntry"]
+  node_params["Params<br/>[config.py]"]
+  node_globalp["_global_params<br/>[config.py]"]
+  node_setg["set_global_params<br/>[config.py]"]
+  node_upd["_update_with_defaults<br/>[config.py]"]
+  node_hashf["_default_hash_func<br/>[config.py]"]
+  node_entry["CacheEntry<br/>[config.py]"]
+end
+
+subgraph group_g_lock["Locks, conditions and calc timeouts"]
+  node_base{{"_BaseCore<br/>[base.py]"}}
+  node_recalc["RecalculationNeeded<br/>[base.py]"]
+  node_timeout["check_calc_timeout<br/>[base.py]"]
+  node_plock["_shared_lock_fpath<br/>[pickle.py]"]
+  node_pwait["wait_on_entry_calc<br/>[pickle.py]"]
+  node_mcond["threading.Condition<br/>[memory.py]"]
+end
+
+subgraph group_g_cores["Six caching cores"]
+  node_pickle[("_PickleCore<br/>[pickle.py]")]
+  node_psave[("_save_cache<br/>[pickle.py]")]
+  node_memory[("_MemoryCore<br/>[memory.py]")]
+  node_sql[("_SQLCore<br/>[sql.py]")]
+  node_sqltable[("CacheTable<br/>[sql.py]")]
+  node_mongo[("_MongoCore<br/>[mongo.py]")]
+  node_redis[("_RedisCore<br/>[redis.py]")]
+  node_s3[("_S3Core<br/>[s3.py]")]
+end
+
+subgraph group_g_obs["Metrics and size limits"]
+  node_metrics["CacheMetrics<br/>[metrics.py]"]
+  node_mctx["MetricsContext<br/>[metrics.py]"]
+  node_sizelimit["_should_store<br/>[base.py]"]
+  node_parsebytes["parse_bytes<br/>[util.py]"]
+end
+
+node_dec -->|"builds"| node_wrapper
+node_dec -->|"closure"| node_call
+node_dec -->|"coroutine path"| node_async_call
+node_wrapper -->|"delegates"| node_call
+node_call -->|"normalise"| node_convert
+node_call -->|"resolve defaults"| node_params
+node_convert -->|"signature map"| node_hashf
+node_call -->|"age compare"| node_fresh
+node_fresh -->|"threshold"| node_maxage
+node_fresh -->|"stale branch"| node_nexttime
+node_nexttime -->|"ThreadPoolExecutor"| node_bg
+node_call -->|"miss / recalc"| node_calc
+node_call -->|"get_entry"| node_base
+node_call -->|"records hits"| node_mctx
+node_mctx -->|"samples"| node_metrics
+node_calc -->|"mark being calculated"| node_base
+node_calc -->|"store guard"| node_sizelimit
+node_calc -->|"builds record"| node_entry
+node_base -->|"raises"| node_recalc
+node_base -->|"wait bound"| node_timeout
+node_base -->|"backend=pickle"| node_pickle
+node_base -->|"backend=memory"| node_memory
+node_base -->|"backend=sql"| node_sql
+node_base -->|"backend=mongo"| node_mongo
+node_base -->|"backend=redis"| node_redis
+node_base -->|"backend=s3"| node_s3
+node_pickle -->|"portalocker"| node_plock
+node_pickle -->|"watchdog"| node_pwait
+node_pickle -->|"atomic replace"| node_psave
+node_pwait -->|"checks elapsed"| node_timeout
+node_memory -->|"per key"| node_mcond
+node_memory -->|"dict of entries"| node_entry
+node_sql -->|"ORM model"| node_sqltable
+node_setg -->|"dataclasses.replace"| node_params
+node_setg -->|"rebinds"| node_globalp
+node_upd -->|"fallback read"| node_globalp
+node_globalp -->|"instance of"| node_params
+node_parsebytes -->|"entry_size_limit"| node_sizelimit
+node_async_call -->|"asyncio.create_task"| node_bg
+
+click node_dec "https://github.com/python-cachier/cachier/blob/master/src/cachier/core.py"
+click node_wrapper "https://github.com/python-cachier/cachier/blob/master/src/cachier/core.py"
+click node_call "https://github.com/python-cachier/cachier/blob/master/src/cachier/core.py"
+click node_async_call "https://github.com/python-cachier/cachier/blob/master/src/cachier/core.py"
+click node_convert "https://github.com/python-cachier/cachier/blob/master/src/cachier/core.py"
+click node_calc "https://github.com/python-cachier/cachier/blob/master/src/cachier/core.py"
+click node_fresh "https://github.com/python-cachier/cachier/blob/master/src/cachier/core.py"
+click node_maxage "https://github.com/python-cachier/cachier/blob/master/src/cachier/core.py"
+click node_nexttime "https://github.com/python-cachier/cachier/blob/master/src/cachier/core.py"
+click node_bg "https://github.com/python-cachier/cachier/blob/master/src/cachier/core.py"
+click node_params "https://github.com/python-cachier/cachier/blob/master/src/cachier/config.py"
+click node_globalp "https://github.com/python-cachier/cachier/blob/master/src/cachier/config.py"
+click node_setg "https://github.com/python-cachier/cachier/blob/master/src/cachier/config.py"
+click node_upd "https://github.com/python-cachier/cachier/blob/master/src/cachier/config.py"
+click node_hashf "https://github.com/python-cachier/cachier/blob/master/src/cachier/config.py"
+click node_entry "https://github.com/python-cachier/cachier/blob/master/src/cachier/config.py"
+click node_base "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/base.py"
+click node_recalc "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/base.py"
+click node_timeout "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/base.py"
+click node_plock "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/pickle.py"
+click node_pwait "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/pickle.py"
+click node_mcond "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/memory.py"
+click node_pickle "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/pickle.py"
+click node_psave "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/pickle.py"
+click node_memory "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/memory.py"
+click node_sql "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/sql.py"
+click node_sqltable "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/sql.py"
+click node_mongo "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/mongo.py"
+click node_redis "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/redis.py"
+click node_s3 "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/s3.py"
+click node_metrics "https://github.com/python-cachier/cachier/blob/master/src/cachier/metrics.py"
+click node_mctx "https://github.com/python-cachier/cachier/blob/master/src/cachier/metrics.py"
+click node_sizelimit "https://github.com/python-cachier/cachier/blob/master/src/cachier/cores/base.py"
+click node_parsebytes "https://github.com/python-cachier/cachier/blob/master/src/cachier/util.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_dec,node_wrapper toneBlue
+class node_call,node_async_call,node_convert,node_calc,node_fresh,node_maxage,node_nexttime,node_bg toneAmber
+class node_params,node_globalp,node_setg,node_upd,node_hashf,node_entry toneMint
+class node_base,node_recalc,node_timeout,node_plock,node_pwait,node_mcond toneRose
+class node_pickle,node_psave,node_memory,node_sql,node_sqltable,node_mongo,node_redis,node_s3 toneIndigo
+class node_metrics,node_mctx,node_sizelimit,node_parsebytes toneTeal
