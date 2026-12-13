@@ -1,0 +1,141 @@
+flowchart TD
+
+subgraph group_entry["Python API layer"]
+  node_e_fuzz["fuzz.py<br/>[fuzz.py]"]
+  node_e_process["process.py<br/>[process.py]"]
+  node_e_utils["utils.py<br/>[utils.py]"]
+  node_e_distance["distance/__init__.py<br/>[__init__.py]"]
+  node_e_fuzz_fallback["fuzz_py.py<br/>[fuzz_py.py]"]
+  node_e_process_fallback["process_py.py<br/>[process_py.py]"]
+end
+
+subgraph group_dispatch["Backend selection"]
+  node_n_feature["_feature_detector.py"]
+  node_n_feature_cpp["_feature_detector_cpp.pyx"]
+  node_n_cpuinfo["CpuInfo.cpp<br/>[CpuInfo.cpp]"]
+  node_n_fuzz_v3["fuzz_cpp_x86_64_v3.pyx"]
+  node_n_fuzz_cpp["fuzz_cpp.pyx<br/>[fuzz_cpp.pyx]"]
+end
+
+subgraph group_process["Match and extract engine"]
+  node_n_proc_impl["process_cpp_impl.pyx"]
+  node_n_proc_hpp["process_cpp.hpp<br/>[process_cpp.hpp]"]
+  node_n_proc_cpp_py["process_cpp.py<br/>[process_cpp.py]"]
+  node_n_proc_stub["process.pyi<br/>[process.pyi]"]
+  node_n_bench_cdist["benchmark_cdist.py<br/>[benchmark_cdist.py]"]
+  node_n_bench_cpdist["benchmark_cpdist.py"]
+end
+
+subgraph group_distance["Distance and similarity scorers"]
+  node_n_metrics_cpp["metrics_cpp.pyx<br/>[metrics_cpp.pyx]"]
+  node_n_metrics_hpp["metrics.hpp<br/>[metrics.hpp]"]
+  node_n_metrics_v3["metrics_cpp_x86_64_v3.pyx"]
+  node_n_init_cpp["_initialize_cpp.pyx"]
+  node_n_lev_py["Levenshtein_py.py<br/>[Levenshtein_py.py]"]
+end
+
+subgraph group_bridge["String bridge and C ABI"]
+  node_n_common_hpp["cpp_common.hpp<br/>[cpp_common.hpp]"]
+  node_n_common_pxd["cpp_common.pxd<br/>[cpp_common.pxd]"]
+  node_n_rf_header["rapidfuzz.h<br/>[rapidfuzz.h]"]
+  node_n_unidb["unicodetype_db.h<br/>[unicodetype_db.h]"]
+  node_n_utils_cpp["utils.cpp<br/>[utils.cpp]"]
+end
+
+subgraph group_build["Build, wheels and tests"]
+  node_n_cmake["src CMakeLists.txt<br/>[CMakeLists.txt]"]
+  node_n_root_cmake["root CMakeLists.txt<br/>[CMakeLists.txt]"]
+  node_n_pyproject["pyproject.toml<br/>[pyproject.toml]"]
+  node_n_tests_hypothesis["test_hypothesis.py<br/>[test_hypothesis.py]"]
+  node_n_tests_fallback["test_pure_python_fallback.py"]
+end
+
+node_e_process -->|"asks about CPU"| node_n_feature
+node_e_fuzz -->|"asks about CPU"| node_n_feature
+node_e_fuzz -.->|"last resort"| node_e_fuzz_fallback
+node_e_process -.->|"last resort"| node_e_process_fallback
+node_e_distance -->|"imports"| node_n_metrics_cpp
+node_e_distance -->|"fallback metric"| node_n_lev_py
+node_e_utils -->|"fast preprocess"| node_n_utils_cpp
+node_n_feature -->|"compiled probe"| node_n_feature_cpp
+node_n_feature_cpp -->|"calls supports"| node_n_cpuinfo
+node_n_feature -.->|"v3 build"| node_n_fuzz_v3
+node_n_feature -->|"baseline build"| node_n_fuzz_cpp
+node_n_fuzz_v3 -.->|"same scorers"| node_n_fuzz_cpp
+node_n_fuzz_cpp -->|"string conversion"| node_n_common_hpp
+node_n_fuzz_cpp -->|"fills capsules"| node_n_rf_header
+node_e_process -->|"compiled path"| node_n_proc_impl
+node_n_proc_cpp_py -->|"re-exports"| node_n_proc_impl
+node_n_proc_stub -.->|"types"| node_n_proc_cpp_py
+node_n_proc_impl -->|"cdef extern"| node_n_proc_hpp
+node_n_proc_hpp -->|"RF_String"| node_n_common_hpp
+node_n_proc_hpp -->|"scorer structs"| node_n_rf_header
+node_n_proc_impl -->|"cimport"| node_n_common_pxd
+node_n_common_pxd -->|"declares"| node_n_common_hpp
+node_n_bench_cdist -.->|"measures cdist"| node_n_proc_impl
+node_n_bench_cpdist -.->|"measures cpdist"| node_n_proc_impl
+node_n_proc_impl -->|"scorer capsules"| node_n_metrics_cpp
+node_n_metrics_cpp -->|"string conversion"| node_n_common_hpp
+node_n_metrics_cpp -->|"init helpers"| node_n_metrics_hpp
+node_n_metrics_hpp -->|"fills capsules"| node_n_rf_header
+node_n_metrics_v3 -.->|"same metrics"| node_n_metrics_cpp
+node_n_init_cpp -->|"shares kernels"| node_n_metrics_cpp
+node_n_lev_py -.->|"mirrored by"| node_n_metrics_cpp
+node_n_utils_cpp -->|"reuses wrappers"| node_n_common_hpp
+node_n_unidb -->|"included by"| node_n_utils_cpp
+node_n_cmake -->|"target"| node_n_proc_impl
+node_n_cmake -->|"target"| node_n_fuzz_cpp
+node_n_cmake -->|"target"| node_n_metrics_cpp
+node_n_cmake -->|"v3 target"| node_n_fuzz_v3
+node_n_cmake -->|"probe target"| node_n_feature_cpp
+node_n_root_cmake -->|"add_subdirectory"| node_n_cmake
+node_n_pyproject -->|"build backend"| node_n_root_cmake
+node_n_tests_hypothesis -.->|"cross-checks"| node_n_fuzz_cpp
+node_n_tests_fallback -.->|"forces"| node_e_process_fallback
+
+click node_e_fuzz "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/fuzz.py"
+click node_e_process "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/process.py"
+click node_e_utils "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/utils.py"
+click node_e_distance "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/distance/__init__.py"
+click node_e_fuzz_fallback "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/fuzz_py.py"
+click node_e_process_fallback "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/process_py.py"
+click node_n_feature "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/_feature_detector.py"
+click node_n_feature_cpp "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/_feature_detector_cpp.pyx"
+click node_n_cpuinfo "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/FeatureDetector/CpuInfo.cpp"
+click node_n_fuzz_v3 "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/fuzz_cpp_x86_64_v3.pyx"
+click node_n_fuzz_cpp "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/fuzz_cpp.pyx"
+click node_n_proc_impl "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/process_cpp_impl.pyx"
+click node_n_proc_hpp "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/process_cpp.hpp"
+click node_n_proc_cpp_py "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/process_cpp.py"
+click node_n_proc_stub "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/process.pyi"
+click node_n_bench_cdist "https://github.com/rapidfuzz/RapidFuzz/blob/main/bench/benchmark_cdist.py"
+click node_n_bench_cpdist "https://github.com/rapidfuzz/RapidFuzz/blob/main/bench/benchmark_cpdist.py"
+click node_n_metrics_cpp "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/distance/metrics_cpp.pyx"
+click node_n_metrics_hpp "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/distance/metrics.hpp"
+click node_n_metrics_v3 "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/distance/metrics_cpp_x86_64_v3.pyx"
+click node_n_init_cpp "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/distance/_initialize_cpp.pyx"
+click node_n_lev_py "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/distance/Levenshtein_py.py"
+click node_n_common_hpp "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/cpp_common.hpp"
+click node_n_common_pxd "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/cpp_common.pxd"
+click node_n_rf_header "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/rapidfuzz.h"
+click node_n_unidb "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/unicodetype_db.h"
+click node_n_utils_cpp "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/utils.cpp"
+click node_n_cmake "https://github.com/rapidfuzz/RapidFuzz/blob/main/src/rapidfuzz/CMakeLists.txt"
+click node_n_root_cmake "https://github.com/rapidfuzz/RapidFuzz/blob/main/CMakeLists.txt"
+click node_n_pyproject "https://github.com/rapidfuzz/RapidFuzz/blob/main/pyproject.toml"
+click node_n_tests_hypothesis "https://github.com/rapidfuzz/RapidFuzz/blob/main/tests/test_hypothesis.py"
+click node_n_tests_fallback "https://github.com/rapidfuzz/RapidFuzz/blob/main/tests/test_pure_python_fallback.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_e_fuzz,node_e_process,node_e_utils,node_e_distance,node_e_fuzz_fallback,node_e_process_fallback toneBlue
+class node_n_feature,node_n_feature_cpp,node_n_cpuinfo,node_n_fuzz_v3,node_n_fuzz_cpp toneAmber
+class node_n_proc_impl,node_n_proc_hpp,node_n_proc_cpp_py,node_n_proc_stub,node_n_bench_cdist,node_n_bench_cpdist toneMint
+class node_n_metrics_cpp,node_n_metrics_hpp,node_n_metrics_v3,node_n_init_cpp,node_n_lev_py toneRose
+class node_n_common_hpp,node_n_common_pxd,node_n_rf_header,node_n_unidb,node_n_utils_cpp toneIndigo
+class node_n_cmake,node_n_root_cmake,node_n_pyproject,node_n_tests_hypothesis,node_n_tests_fallback toneTeal
