@@ -1,0 +1,144 @@
+flowchart TD
+
+subgraph group_public_api["Public Surface"]
+  node_connect_fn["connect&#40;&#41;<br/>Entry point"]
+  node_create_pool["create_pool&#40;&#41;<br/>Entry point"]
+end
+
+subgraph group_python_layer["Python Layer"]
+  node_connection["Connection<br/>Public handle"]
+  node_stmt_cache["_StatementCache<br/>LRU cache"]
+  node_atomic_guard["_Atomic<br/>Reentrancy guard"]
+  node_cursor_factory["CursorFactory<br/>Streaming rows"]
+  node_pool["Pool<br/>[pool.py]"]
+  node_pool_holder["PoolConnectionHolder<br/>Slot"]
+  node_pool_queue["_PoolConnectionHolderQueue<br/>Fairness queue"]
+  node_pool_proxy["PoolConnectionProxy<br/>Borrowed handle"]
+  node_transaction["Transaction<br/>Scope object"]
+  node_txn_state["TransactionState<br/>Enum"]
+  node_stmt["PreparedStatement<br/>Statement wrapper"]
+  node_conn_resource["ConnectionResource<br/>Guard base"]
+end
+
+subgraph group_cython_layer["Cython Protocol"]
+  node_protocol_bridge["BaseProtocol<br/>Async bridge"]
+  node_protocol_cls["Protocol<br/>[protocol.pyx]"]
+  node_coreproto["CoreProtocol<br/>Message loop"]
+  node_proto_state["ProtocolState<br/>C enum"]
+  node_stmt_state["PreparedStatementState<br/>Cython state"]
+  node_timer_budget["Timer<br/>Budget keeper"]
+  node_conn_settings["ConnectionSettings<br/>Codec context"]
+  node_codec_base["Codec<br/>[base.pyx]"]
+  node_scram_auth["SCRAMAuthentication<br/>Auth state"]
+end
+
+subgraph group_c_runtime["C Runtime"]
+  node_record_obj["ApgRecordObject<br/>C extension type"]
+  node_cpythonx["cpythonx declarations<br/>C-API shim"]
+  node_record_capi["recordcapi<br/>C-API shim"]
+end
+
+subgraph group_connect_layer["Connect Layer"]
+  node_connect_utils["Connect Utilities<br/>DSN parsing"]
+  node_tls_upgrade["TLSUpgradeProto<br/>TLS handshake"]
+  node_ssl_mode["SSLMode<br/>IntEnum"]
+end
+
+subgraph group_support_layer["Support Modules"]
+  node_introspection["introspection<br/>Type discovery"]
+  node_exceptions["PostgresError<br/>Exception tree"]
+  node_cluster_helper["Cluster<br/>Test helper"]
+end
+
+subgraph group_external["Event Loop and Server"]
+  node_asyncio_io{{"asyncio transport<br/>Event loop"}}
+  node_pg_server{{"PostgreSQL server<br/>External process"}}
+end
+
+node_connect_fn -->|"parses DSN"| node_connect_utils
+node_connect_fn -->|"instantiates"| node_protocol_cls
+node_create_pool -->|"constructs"| node_pool
+node_pool -->|"allocates slots"| node_pool_holder
+node_pool -->|"fills queue"| node_pool_queue
+node_pool -->|"returns proxies"| node_pool_proxy
+node_pool -->|"opens connections"| node_connect_utils
+node_pool_holder -->|"owns one"| node_connection
+node_pool_proxy -->|"forwards calls"| node_connection
+node_connection -->|"looks up"| node_stmt_cache
+node_connection -->|"guards ops"| node_atomic_guard
+node_connection -->|"creates"| node_cursor_factory
+node_connection -->|"prepares"| node_stmt
+node_connection -->|"opens scope"| node_transaction
+node_connection -->|"issues commands"| node_protocol_bridge
+node_connection -->|"runs catalogue SQL"| node_introspection
+node_transaction -->|"tracks"| node_txn_state
+node_transaction -->|"executes BEGIN"| node_connection
+node_stmt -->|"wraps"| node_stmt_state
+node_stmt -->|"guarded by"| node_conn_resource
+node_cursor_factory -->|"guarded by"| node_conn_resource
+node_protocol_bridge -->|"extends"| node_coreproto
+node_protocol_cls -->|"subclasses"| node_protocol_bridge
+node_coreproto -->|"transitions"| node_proto_state
+node_protocol_bridge -->|"binds args"| node_stmt_state
+node_protocol_bridge -->|"spends budget"| node_timer_budget
+node_coreproto -->|"resolves codecs"| node_conn_settings
+node_coreproto -->|"authenticates"| node_scram_auth
+node_stmt_state -->|"uses encoders"| node_codec_base
+node_coreproto -->|"builds rows"| node_record_obj
+node_codec_base -->|"calls C-API"| node_cpythonx
+node_record_obj -->|"exports macros"| node_record_capi
+node_connect_utils -->|"upgrades socket"| node_tls_upgrade
+node_connect_utils -->|"reads mode"| node_ssl_mode
+node_connect_utils -->|"creates connection"| node_protocol_cls
+node_connect_utils -->|"raises"| node_exceptions
+node_protocol_cls -->|"registered with"| node_asyncio_io
+node_asyncio_io -->|"delivers bytes"| node_coreproto
+node_asyncio_io -->|"TCP or TLS"| node_pg_server
+node_cluster_helper -->|"starts one"| node_pg_server
+
+click node_connect_fn "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/connection.py"
+click node_create_pool "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/pool.py"
+click node_connection "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/connection.py"
+click node_stmt_cache "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/connection.py"
+click node_atomic_guard "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/connection.py"
+click node_cursor_factory "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/cursor.py"
+click node_pool "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/pool.py"
+click node_pool_holder "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/pool.py"
+click node_pool_queue "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/pool.py"
+click node_pool_proxy "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/pool.py"
+click node_transaction "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/transaction.py"
+click node_txn_state "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/transaction.py"
+click node_stmt "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/prepared_stmt.py"
+click node_conn_resource "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/connresource.py"
+click node_protocol_bridge "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/protocol/protocol.pyx"
+click node_protocol_cls "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/protocol/protocol.pyx"
+click node_coreproto "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/protocol/coreproto.pyx"
+click node_proto_state "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/protocol/coreproto.pxd"
+click node_stmt_state "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/protocol/prepared_stmt.pyx"
+click node_timer_budget "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/protocol/protocol.pyx"
+click node_conn_settings "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/protocol/settings.pyx"
+click node_codec_base "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/protocol/codecs/base.pyx"
+click node_scram_auth "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/protocol/scram.pyx"
+click node_record_obj "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/protocol/record/recordobj.c"
+click node_cpythonx "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/protocol/cpythonx.pxd"
+click node_record_capi "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/protocol/recordcapi.pxd"
+click node_connect_utils "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/connect_utils.py"
+click node_tls_upgrade "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/connect_utils.py"
+click node_ssl_mode "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/connect_utils.py"
+click node_introspection "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/introspection.py"
+click node_exceptions "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/exceptions/_base.py"
+click node_cluster_helper "https://github.com/MagicStack/asyncpg/blob/master/asyncpg/cluster.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_connect_fn,node_create_pool,node_asyncio_io,node_pg_server toneBlue
+class node_connection,node_stmt_cache,node_atomic_guard,node_cursor_factory,node_pool,node_pool_holder,node_pool_queue,node_pool_proxy,node_transaction,node_txn_state,node_stmt,node_conn_resource toneAmber
+class node_protocol_bridge,node_protocol_cls,node_coreproto,node_proto_state,node_stmt_state,node_timer_budget,node_conn_settings,node_codec_base,node_scram_auth toneMint
+class node_record_obj,node_cpythonx,node_record_capi toneRose
+class node_connect_utils,node_tls_upgrade,node_ssl_mode toneIndigo
+class node_introspection,node_exceptions,node_cluster_helper toneTeal
