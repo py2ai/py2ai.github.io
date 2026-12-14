@@ -1,0 +1,137 @@
+flowchart TD
+
+subgraph group_core["Geocoder base class"]
+  node_options_cls["options defaults<br/>[base.py]"]
+  node_default_adapter["_DEFAULT_ADAPTER_CLASS<br/>[base.py]"]
+  node_geocoder_cls["Geocoder.__init__<br/>[base.py]"]
+  node_call_geocoder["_call_geocoder&#40;&#41;<br/>[base.py]"]
+  node_error_handler["_adapter_error_handler&#40;&#41;<br/>[base.py]"]
+  node_err_code_map["ERROR_CODE_MAP<br/>[base.py]"]
+  node_sync_lock["_synchronized decorator<br/>[base.py]"]
+end
+
+subgraph group_http["HTTP adapter classes"]
+  node_base_adapter["BaseAdapter<br/>[adapters.py]"]
+  node_urllib_adapter["URLLibAdapter<br/>[adapters.py]"]
+  node_requests_adapter["RequestsAdapter<br/>[adapters.py]"]
+  node_ssl_adapter["SSLContext HTTPAdapter<br/>[adapters.py]"]
+  node_aiohttp_adapter["AioHTTPAdapter<br/>[adapters.py]"]
+  node_retry_after["get_retry_after&#40;&#41;<br/>[adapters.py]"]
+end
+
+subgraph group_providers["Service geocoders"]
+  node_service_map["SERVICE_TO_GEOCODER<br/>[__init__.py]"]
+  node_get_for_service["get_geocoder_for_service&#40;&#41;<br/>[__init__.py]"]
+  node_nominatim["Nominatim<br/>[nominatim.py]"]
+  node_nom_ua_guard["_REJECTED_USER_AGENTS<br/>[nominatim.py]"]
+  node_nom_geocode["Nominatim.geocode&#40;&#41;<br/>[nominatim.py]"]
+  node_photon["Photon<br/>[photon.py]"]
+  node_arcgis["ArcGIS<br/>[arcgis.py]"]
+  node_arcgis_token["_refresh_authentication_token&#40;&#41;<br/>[arcgis.py]"]
+end
+
+subgraph group_geo["Point &amp; distance math"]
+  node_point_cls["Point<br/>[point.py]"]
+  node_point_pattern["POINT_PATTERN<br/>[point.py]"]
+  node_normalize_coords["_normalize_coordinates&#40;&#41;<br/>[point.py]"]
+  node_distance_base["Distance<br/>[distance.py]"]
+  node_great_circle["great_circle.measure&#40;&#41;<br/>[distance.py]"]
+  node_geodesic_cls["geodesic.measure&#40;&#41;<br/>[distance.py]"]
+  node_ellipsoids["ELLIPSOIDS<br/>[distance.py]"]
+end
+
+subgraph group_result["Result &amp; error types"]
+  node_location_cls["Location<br/>[location.py]"]
+  node_rate_limited_exc["GeocoderRateLimited<br/>[exc.py]"]
+end
+
+subgraph group_extra["Rate limiting helpers"]
+  node_rate_limiter["RateLimiter<br/>[rate_limiter.py]"]
+  node_async_rate_limiter["AsyncRateLimiter<br/>[rate_limiter.py]"]
+end
+
+node_options_cls -->|"default_adapter_factory"| node_default_adapter
+node_geocoder_cls -.->|"reads defaults"| node_options_cls
+node_geocoder_cls -->|"adapter_factory&#40;proxies, ssl_context&#41;"| node_base_adapter
+node_base_adapter -.->|"extends"| node_urllib_adapter
+node_base_adapter -.->|"extends"| node_requests_adapter
+node_base_adapter -.->|"extends"| node_aiohttp_adapter
+node_requests_adapter -->|"mounts https:// pool"| node_ssl_adapter
+node_geocoder_cls -->|"geocode&#40;&#41; builds URL"| node_call_geocoder
+node_call_geocoder -->|"get_json&#40;url, timeout&#41;"| node_requests_adapter
+node_call_geocoder -.->|"fallback transport"| node_urllib_adapter
+node_call_geocoder -->|"except Exception"| node_error_handler
+node_error_handler -->|"status_code lookup"| node_err_code_map
+node_error_handler -->|"on GeocoderRateLimited"| node_retry_after
+node_err_code_map -->|"429"| node_rate_limited_exc
+node_get_for_service -->|"dict lookup"| node_service_map
+node_service_map -->|"'nominatim'"| node_nominatim
+node_service_map -->|"'photon'"| node_photon
+node_service_map -->|"'arcgis'"| node_arcgis
+node_nominatim -.->|"extends"| node_geocoder_cls
+node_photon -.->|"extends"| node_geocoder_cls
+node_arcgis -.->|"extends"| node_geocoder_cls
+node_nominatim -->|"checks on init"| node_nom_ua_guard
+node_nominatim -->|"params + urlencode"| node_nom_geocode
+node_nom_geocode -->|"_construct_url&#40;&#41;"| node_call_geocoder
+node_arcgis -->|"int&#40;time&#40;&#41;&#41; &gt; token_expiry"| node_arcgis_token
+node_arcgis_token -->|"generateToken then retry"| node_call_geocoder
+node_arcgis_token -.->|"decorated by"| node_sync_lock
+node_geocoder_cls -->|"parse callback"| node_location_cls
+node_location_cls -->|"stores _point"| node_point_cls
+node_point_pattern -->|"string input"| node_point_cls
+node_point_cls -->|"validate ranges"| node_normalize_coords
+node_point_cls -->|"point pairs"| node_distance_base
+node_distance_base -.->|"extends"| node_great_circle
+node_distance_base -.->|"extends"| node_geodesic_cls
+node_geodesic_cls -->|"WGS-84 default"| node_ellipsoids
+node_rate_limiter -->|"wraps geocode call"| node_geocoder_cls
+node_rate_limiter -->|"retries service errors"| node_rate_limited_exc
+node_async_rate_limiter -.->|"awaited calls"| node_aiohttp_adapter
+
+click node_options_cls "https://github.com/geopy/geopy/blob/master/geopy/geocoders/base.py"
+click node_default_adapter "https://github.com/geopy/geopy/blob/master/geopy/geocoders/base.py"
+click node_geocoder_cls "https://github.com/geopy/geopy/blob/master/geopy/geocoders/base.py"
+click node_call_geocoder "https://github.com/geopy/geopy/blob/master/geopy/geocoders/base.py"
+click node_error_handler "https://github.com/geopy/geopy/blob/master/geopy/geocoders/base.py"
+click node_err_code_map "https://github.com/geopy/geopy/blob/master/geopy/geocoders/base.py"
+click node_sync_lock "https://github.com/geopy/geopy/blob/master/geopy/geocoders/base.py"
+click node_base_adapter "https://github.com/geopy/geopy/blob/master/geopy/adapters.py"
+click node_urllib_adapter "https://github.com/geopy/geopy/blob/master/geopy/adapters.py"
+click node_requests_adapter "https://github.com/geopy/geopy/blob/master/geopy/adapters.py"
+click node_ssl_adapter "https://github.com/geopy/geopy/blob/master/geopy/adapters.py"
+click node_aiohttp_adapter "https://github.com/geopy/geopy/blob/master/geopy/adapters.py"
+click node_retry_after "https://github.com/geopy/geopy/blob/master/geopy/adapters.py"
+click node_service_map "https://github.com/geopy/geopy/blob/master/geopy/geocoders/__init__.py"
+click node_get_for_service "https://github.com/geopy/geopy/blob/master/geopy/geocoders/__init__.py"
+click node_nominatim "https://github.com/geopy/geopy/blob/master/geopy/geocoders/nominatim.py"
+click node_nom_ua_guard "https://github.com/geopy/geopy/blob/master/geopy/geocoders/nominatim.py"
+click node_nom_geocode "https://github.com/geopy/geopy/blob/master/geopy/geocoders/nominatim.py"
+click node_photon "https://github.com/geopy/geopy/blob/master/geopy/geocoders/photon.py"
+click node_arcgis "https://github.com/geopy/geopy/blob/master/geopy/geocoders/arcgis.py"
+click node_arcgis_token "https://github.com/geopy/geopy/blob/master/geopy/geocoders/arcgis.py"
+click node_point_cls "https://github.com/geopy/geopy/blob/master/geopy/point.py"
+click node_point_pattern "https://github.com/geopy/geopy/blob/master/geopy/point.py"
+click node_normalize_coords "https://github.com/geopy/geopy/blob/master/geopy/point.py"
+click node_distance_base "https://github.com/geopy/geopy/blob/master/geopy/distance.py"
+click node_great_circle "https://github.com/geopy/geopy/blob/master/geopy/distance.py"
+click node_geodesic_cls "https://github.com/geopy/geopy/blob/master/geopy/distance.py"
+click node_ellipsoids "https://github.com/geopy/geopy/blob/master/geopy/distance.py"
+click node_location_cls "https://github.com/geopy/geopy/blob/master/geopy/location.py"
+click node_rate_limited_exc "https://github.com/geopy/geopy/blob/master/geopy/exc.py"
+click node_rate_limiter "https://github.com/geopy/geopy/blob/master/geopy/extra/rate_limiter.py"
+click node_async_rate_limiter "https://github.com/geopy/geopy/blob/master/geopy/extra/rate_limiter.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_options_cls,node_default_adapter,node_geocoder_cls,node_call_geocoder,node_error_handler,node_err_code_map,node_sync_lock toneBlue
+class node_base_adapter,node_urllib_adapter,node_requests_adapter,node_ssl_adapter,node_aiohttp_adapter,node_retry_after toneAmber
+class node_service_map,node_get_for_service,node_nominatim,node_nom_ua_guard,node_nom_geocode,node_photon,node_arcgis,node_arcgis_token toneMint
+class node_point_cls,node_point_pattern,node_normalize_coords,node_distance_base,node_great_circle,node_geodesic_cls,node_ellipsoids toneRose
+class node_location_cls,node_rate_limited_exc toneIndigo
+class node_rate_limiter,node_async_rate_limiter toneTeal
