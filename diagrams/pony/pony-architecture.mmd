@@ -1,0 +1,149 @@
+flowchart TD
+
+subgraph group_g_decl["Entity Declarations &#40;EntityMeta · attributes&#41;"]
+  node_entity_meta["EntityMeta<br/>[core.py]"]
+  node_default_genexpr["_default_genexpr_<br/>[core.py]"]
+  node_attr_bits["_initialize_bits_<br/>[core.py]"]
+  node_link_reverse["_link_reverse_attrs_<br/>[core.py]"]
+  node_entity_base["Entity<br/>[core.py]"]
+end
+
+subgraph group_g_state["Session · Identity Map · Collections"]
+  node_db_session{{"db_session<br/>[core.py]"}}
+  node_session_cache[("SessionCache<br/>[core.py]")]
+  node_identity_map["_get_from_identity_map_<br/>[core.py]"]
+  node_batch_load["_load_many_<br/>[core.py]"]
+  node_set_attr["Set Attribute<br/>[core.py]"]
+  node_set_iterator["SetIterator<br/>[core.py]"]
+end
+
+subgraph group_g_translate["Query Translation &#40;sqltranslation.py · core.py Query&#41;"]
+  node_query["Query<br/>[core.py]"]
+  node_query_from_args["_query_from_args_<br/>[core.py]"]
+  node_decompile["decompile<br/>[decompiling.py]"]
+  node_translator["SQLTranslator<br/>[sqltranslation.py]"]
+  node_dispatch["dispatch<br/>[sqltranslation.py]"]
+  node_genexp_rule["preGeneratorExp<br/>[sqltranslation.py]"]
+  node_compare_rule["preCompare<br/>[sqltranslation.py]"]
+  node_sql_query["SqlQuery<br/>[sqltranslation.py]"]
+  node_sql_key["_construct_sql_and_arguments<br/>[core.py]"]
+end
+
+subgraph group_g_monads["Monad Type System &#40;96 monad classes&#41;"]
+  node_monad{{"Monad<br/>[sqltranslation.py]"}}
+  node_entity_monad["EntityMonad<br/>[sqltranslation.py]"]
+  node_attr_set_monad["AttrSetMonad<br/>[sqltranslation.py]"]
+  node_query_set_monad["QuerySetMonad<br/>[sqltranslation.py]"]
+end
+
+subgraph group_g_build["SQL Text Building &#40;sqlbuilding.py&#41;"]
+  node_sql_builder["SQLBuilder<br/>[sqlbuilding.py]"]
+  node_ast2sql["ast2sql<br/>[dbapiprovider.py]"]
+end
+
+subgraph group_g_provider["Database Providers &#40;dbproviders/&#41;"]
+  node_dbapi_provider["DBAPIProvider<br/>[dbapiprovider.py]"]
+  node_sqlite_provider["SQLiteProvider<br/>[sqlite.py]"]
+  node_sqlite_builder["SQLiteBuilder<br/>[sqlite.py]"]
+  node_pg_provider["PGProvider<br/>[postgres.py]"]
+  node_pg_builder["PGSQLBuilder<br/>[postgres.py]"]
+end
+
+subgraph group_g_schema["Schema Generation &#40;dbschema.py&#41;"]
+  node_generate_mapping["generate_mapping<br/>[core.py]"]
+  node_dbschema[("DBSchema<br/>[dbschema.py]")]
+  node_order_tables["order_tables_to_create<br/>[dbschema.py]"]
+end
+
+node_entity_meta -->|"prebuilds select AST"| node_default_genexpr
+node_entity_meta -->|"assigns attribute bits"| node_attr_bits
+node_entity_meta -->|"pairs reverse sides"| node_link_reverse
+node_default_genexpr -->|"seeds bare select"| node_query
+node_query_from_args -->|"lambda to source"| node_decompile
+node_query_from_args -->|"wraps in Query"| node_query
+node_query -->|"genexpr to visitor"| node_translator
+node_translator -->|"walks child nodes"| node_dispatch
+node_dispatch -->|"enters comprehension"| node_genexp_rule
+node_dispatch -->|"enters comparison"| node_compare_rule
+node_genexp_rule -->|"spawns sub-translator"| node_query_set_monad
+node_compare_rule -->|"monads combined"| node_monad
+node_monad -->|"fills SQL sections"| node_sql_query
+node_translator -->|"construct_sql_ast"| node_sql_query
+node_entity_monad -.->|"specialises references"| node_monad
+node_attr_set_monad -.->|"specialises collections"| node_monad
+node_query_set_monad -.->|"specialises subqueries"| node_monad
+node_monad -->|"instance created"| node_entity_monad
+node_sql_query -->|"SQL AST handed over"| node_ast2sql
+node_ast2sql -->|"instantiates builder"| node_sql_builder
+node_query -->|"asks for SQL"| node_sql_key
+node_sql_key -->|"provider.ast2sql"| node_ast2sql
+node_query -->|"row to object"| node_identity_map
+node_identity_map -->|"pk index lookup"| node_session_cache
+node_session_cache -->|"one cache per session"| node_db_session
+node_db_session -->|"opens transaction"| node_session_cache
+node_batch_load -->|"drains pending seeds"| node_session_cache
+node_set_attr -->|"iterates items"| node_set_iterator
+node_set_iterator -->|"loads remaining rows"| node_batch_load
+node_identity_map -->|"reuses live instance"| node_entity_base
+node_entity_base -->|"reads bit masks"| node_attr_bits
+node_dbapi_provider -->|"delegates SQL text"| node_ast2sql
+node_sqlite_provider -->|"extends base"| node_dbapi_provider
+node_pg_provider -->|"extends base"| node_dbapi_provider
+node_sqlite_provider -->|"registers dialect"| node_sqlite_builder
+node_pg_provider -->|"registers dialect"| node_pg_builder
+node_sqlite_builder -->|"overrides INSERT"| node_sql_builder
+node_pg_builder -->|"overrides SELECT"| node_sql_builder
+node_generate_mapping -->|"builds schema objects"| node_dbschema
+node_generate_mapping -->|"second pass"| node_link_reverse
+node_generate_mapping -->|"provider schema class"| node_dbapi_provider
+node_dbschema -->|"creation order"| node_order_tables
+node_dbschema -->|"tables per entity"| node_entity_base
+
+click node_entity_meta "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_default_genexpr "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_attr_bits "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_link_reverse "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_entity_base "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_db_session "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_session_cache "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_identity_map "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_batch_load "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_set_attr "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_set_iterator "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_query "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_query_from_args "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_decompile "https://github.com/ponyorm/pony/blob/main/pony/orm/decompiling.py"
+click node_translator "https://github.com/ponyorm/pony/blob/main/pony/orm/sqltranslation.py"
+click node_dispatch "https://github.com/ponyorm/pony/blob/main/pony/orm/sqltranslation.py"
+click node_genexp_rule "https://github.com/ponyorm/pony/blob/main/pony/orm/sqltranslation.py"
+click node_compare_rule "https://github.com/ponyorm/pony/blob/main/pony/orm/sqltranslation.py"
+click node_sql_query "https://github.com/ponyorm/pony/blob/main/pony/orm/sqltranslation.py"
+click node_sql_key "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_monad "https://github.com/ponyorm/pony/blob/main/pony/orm/sqltranslation.py"
+click node_entity_monad "https://github.com/ponyorm/pony/blob/main/pony/orm/sqltranslation.py"
+click node_attr_set_monad "https://github.com/ponyorm/pony/blob/main/pony/orm/sqltranslation.py"
+click node_query_set_monad "https://github.com/ponyorm/pony/blob/main/pony/orm/sqltranslation.py"
+click node_sql_builder "https://github.com/ponyorm/pony/blob/main/pony/orm/sqlbuilding.py"
+click node_ast2sql "https://github.com/ponyorm/pony/blob/main/pony/orm/dbapiprovider.py"
+click node_dbapi_provider "https://github.com/ponyorm/pony/blob/main/pony/orm/dbapiprovider.py"
+click node_sqlite_provider "https://github.com/ponyorm/pony/blob/main/pony/orm/dbproviders/sqlite.py"
+click node_sqlite_builder "https://github.com/ponyorm/pony/blob/main/pony/orm/dbproviders/sqlite.py"
+click node_pg_provider "https://github.com/ponyorm/pony/blob/main/pony/orm/dbproviders/postgres.py"
+click node_pg_builder "https://github.com/ponyorm/pony/blob/main/pony/orm/dbproviders/postgres.py"
+click node_generate_mapping "https://github.com/ponyorm/pony/blob/main/pony/orm/core.py"
+click node_dbschema "https://github.com/ponyorm/pony/blob/main/pony/orm/dbschema.py"
+click node_order_tables "https://github.com/ponyorm/pony/blob/main/pony/orm/dbschema.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_entity_meta,node_default_genexpr,node_attr_bits,node_link_reverse,node_entity_base,node_generate_mapping,node_dbschema,node_order_tables toneBlue
+class node_db_session,node_session_cache,node_identity_map,node_batch_load,node_set_attr,node_set_iterator toneAmber
+class node_query,node_query_from_args,node_decompile,node_translator,node_dispatch,node_genexp_rule,node_compare_rule,node_sql_query,node_sql_key toneMint
+class node_monad,node_entity_monad,node_attr_set_monad,node_query_set_monad toneRose
+class node_sql_builder,node_ast2sql toneIndigo
+class node_dbapi_provider,node_sqlite_provider,node_sqlite_builder,node_pg_provider,node_pg_builder toneTeal
