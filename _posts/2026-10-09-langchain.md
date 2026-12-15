@@ -4,7 +4,7 @@ title: "LangChain: The Agent Engineering Platform From the Inside - Inside langc
 description: "A source-code tour of LangChain, the MIT-licensed framework for LLM applications: the Runnable composition core, message and chat model abstractions, the v1 create_agent runtime with middleware, MCP adapters, retrieval primitives, and LangSmith tracers."
 date: 2026-10-09
 header-img: "img/post-bg.jpg"
-permalink: /langchain/
+permalink: /langchain-agent-platform/
 featured-img: "ai-coding-frameworks/ai-coding-frameworks"
 image: https://pyshine.com/assets/img/diagrams/langchain/langchain-ai-langchain-overview-architecture.svg
 tags: [LLM, Python, Agents, Open Source]

@@ -4,7 +4,7 @@ title: "Superpowers: The Agentic Skills Framework That Transforms AI Agents Into
 description: "Discover how Superpowers by obra transforms AI coding agents from code generators into disciplined engineers following TDD, proper planning, and quality workflows with 14 composable skills."
 date: 2026-04-09
 header-img: "img/post-bg.jpg"
-permalink: /Superpowers-Agentic-Skills-Framework/
+permalink: /superpowers-agentic-skills/
 featured-img: ai-coding-frameworks/ai-coding-frameworks
 tags:
   - AI

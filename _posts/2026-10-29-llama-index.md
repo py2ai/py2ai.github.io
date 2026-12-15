@@ -4,7 +4,7 @@ title: "LlamaIndex Source Tour: How the Data Framework for LLM Apps Is Assembled
 description: "A guided tour of the llama_index repository: ingestion, indices, retrievers, response synthesis, and storage inside llama-index-core."
 date: 2026-10-29
 header-img: "img/post-bg.jpg"
-permalink: /llama-index/
+permalink: /llama-index-source-tour/
 featured-img: "ai-coding-frameworks/ai-coding-frameworks"
 image: https://pyshine.com/assets/img/diagrams/llama-index/run-llama-llama-index-overview-architecture.svg
 tags: [LLM, Python, Open Source]
