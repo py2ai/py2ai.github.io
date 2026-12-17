@@ -1,0 +1,124 @@
+flowchart TD
+
+subgraph group_g_cli["Command Layer"]
+  node_cmd_parse_args["SUBCOMMANDS registry<br/>[_parse_args.py]"]
+  node_cmd_run["RunCommand<br/>[run.py]"]
+  node_cmd_flamegraph["FlamegraphCommand<br/>[flamegraph.py]"]
+  node_cmd_tree["TreeCommand<br/>[tree.py]"]
+end
+
+subgraph group_g_hook["Hook &amp; Injection Layer"]
+  node_hooks_h["MEMRAY_HOOKED_FUNCTIONS<br/>[hooks.h]"]
+  node_alloc_enum["Allocator enum<br/>[hooks.h]"]
+  node_inject_cpp["inject.cpp<br/>[inject.cpp]"]
+  node_linker_h["SymbolPatcher"]
+  node_elf_cpp["ELF symbol lookup"]
+end
+
+subgraph group_g_track["Tracking Core"]
+  node_pyx_tracker["Tracker &#40;Cython&#41;<br/>[_memray.pyx]"]
+  node_tracker_cpp["Tracker implementation<br/>[tracking_api.cpp]"]
+  node_native_resolver["SymbolResolver"]
+  node_frame_tree_h["FrameTree nodes<br/>[frame_tree.h]"]
+end
+
+subgraph group_g_io["Capture I/O"]
+  node_record_writer_cpp["StreamingRecordWriter<br/>[record_writer.cpp]"]
+  node_record_writer_h["RecordWriter base<br/>[record_writer.h]"]
+  node_sink_h["FileSink / SocketSink<br/>[sink.h]"]
+  node_lz4_h["lz4_stream<br/>[lz4_stream.h]"]
+  node_socket_reader["socket reader thread"]
+end
+
+subgraph group_g_read["Read Path"]
+  node_records_h["RecordType + HeaderRecord<br/>[records.h]"]
+  node_record_reader_cpp["RecordReader<br/>[record_reader.cpp]"]
+  node_record_reader_h["reader state<br/>[record_reader.h]"]
+  node_snapshot_h["HighWaterMarkAggregator<br/>[snapshot.h]"]
+end
+
+subgraph group_g_rep["Reporter Layer"]
+  node_flamegraph_py["FlameGraphReporter<br/>[flamegraph.py]"]
+  node_tree_py["TreeReporter &#40;Textual&#41;<br/>[tree.py]"]
+  node_table_py["TableReporter<br/>[table.py]"]
+  node_frame_tools["frame_tools<br/>[frame_tools.py]"]
+  node_templates_init["render_report&#40;&#41;<br/>[__init__.py]"]
+end
+
+node_cmd_parse_args -->|"dispatch"| node_cmd_run
+node_cmd_parse_args -->|"dispatch"| node_cmd_flamegraph
+node_cmd_parse_args -->|"dispatch"| node_cmd_tree
+node_cmd_run -->|"enters context"| node_pyx_tracker
+node_cmd_flamegraph -->|"renders"| node_flamegraph_py
+node_cmd_tree -->|"renders"| node_tree_py
+node_hooks_h -->|"tags allocator"| node_alloc_enum
+node_linker_h -->|"platform impl"| node_elf_cpp
+node_hooks_h -->|"symbol patch"| node_linker_h
+node_inject_cpp -->|"attaches"| node_linker_h
+node_pyx_tracker -->|"createTracker&#40;&#41;"| node_tracker_cpp
+node_pyx_tracker -->|"picks sink"| node_sink_h
+node_tracker_cpp -->|"python stacks"| node_frame_tree_h
+node_tracker_cpp -->|"ip to symbol"| node_native_resolver
+node_tracker_cpp -->|"writes records"| node_record_writer_cpp
+node_record_writer_cpp -->|"implements"| node_record_writer_h
+node_record_writer_h -->|"compress on exit"| node_lz4_h
+node_record_writer_cpp -->|"writes bytes"| node_sink_h
+node_sink_h -->|"frame stream"| node_lz4_h
+node_sink_h -->|"live feed"| node_socket_reader
+node_socket_reader -->|"streams records"| node_record_reader_cpp
+node_records_h -->|"struct defs"| node_record_reader_cpp
+node_records_h -->|"struct defs"| node_record_writer_cpp
+node_sink_h -->|"capture file"| node_record_reader_cpp
+node_record_reader_cpp -->|"decoder state"| node_record_reader_h
+node_record_reader_cpp -->|"feeds aggregator"| node_snapshot_h
+node_snapshot_h -->|"peak allocations"| node_flamegraph_py
+node_snapshot_h -->|"peak allocations"| node_table_py
+node_record_reader_cpp -->|"stack traces"| node_flamegraph_py
+node_frame_tree_h -->|"shared trie shape"| node_record_reader_cpp
+node_flamegraph_py -->|"frame classify"| node_frame_tools
+node_tree_py -->|"frame classify"| node_frame_tools
+node_flamegraph_py -->|"render_report&#40;&#41;"| node_templates_init
+node_table_py -->|"render_report&#40;&#41;"| node_templates_init
+node_flamegraph_py -->|"native names"| node_native_resolver
+
+click node_cmd_parse_args "https://github.com/bloomberg/memray/blob/main/src/memray/commands/_parse_args.py"
+click node_cmd_run "https://github.com/bloomberg/memray/blob/main/src/memray/commands/run.py"
+click node_cmd_flamegraph "https://github.com/bloomberg/memray/blob/main/src/memray/commands/flamegraph.py"
+click node_cmd_tree "https://github.com/bloomberg/memray/blob/main/src/memray/commands/tree.py"
+click node_hooks_h "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/hooks.h"
+click node_alloc_enum "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/hooks.h"
+click node_inject_cpp "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/inject.cpp"
+click node_linker_h "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/linker_shenanigans.h"
+click node_elf_cpp "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/elf_shenanigans.cpp"
+click node_pyx_tracker "https://github.com/bloomberg/memray/blob/main/src/memray/_memray.pyx"
+click node_tracker_cpp "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/tracking_api.cpp"
+click node_native_resolver "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/native_resolver.cpp"
+click node_frame_tree_h "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/frame_tree.h"
+click node_record_writer_cpp "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/record_writer.cpp"
+click node_record_writer_h "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/record_writer.h"
+click node_sink_h "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/sink.h"
+click node_lz4_h "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/lz4_stream.h"
+click node_socket_reader "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/socket_reader_thread.cpp"
+click node_records_h "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/records.h"
+click node_record_reader_cpp "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/record_reader.cpp"
+click node_record_reader_h "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/record_reader.h"
+click node_snapshot_h "https://github.com/bloomberg/memray/blob/main/src/memray/_memray/snapshot.h"
+click node_flamegraph_py "https://github.com/bloomberg/memray/blob/main/src/memray/reporters/flamegraph.py"
+click node_tree_py "https://github.com/bloomberg/memray/blob/main/src/memray/reporters/tree.py"
+click node_table_py "https://github.com/bloomberg/memray/blob/main/src/memray/reporters/table.py"
+click node_frame_tools "https://github.com/bloomberg/memray/blob/main/src/memray/reporters/frame_tools.py"
+click node_templates_init "https://github.com/bloomberg/memray/blob/main/src/memray/reporters/templates/__init__.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cmd_parse_args,node_cmd_run,node_cmd_flamegraph,node_cmd_tree toneBlue
+class node_hooks_h,node_alloc_enum,node_inject_cpp,node_linker_h,node_elf_cpp toneAmber
+class node_pyx_tracker,node_tracker_cpp,node_native_resolver,node_frame_tree_h toneMint
+class node_record_writer_cpp,node_record_writer_h,node_sink_h,node_lz4_h,node_socket_reader toneRose
+class node_records_h,node_record_reader_cpp,node_record_reader_h,node_snapshot_h toneIndigo
+class node_flamegraph_py,node_tree_py,node_table_py,node_frame_tools,node_templates_init toneTeal

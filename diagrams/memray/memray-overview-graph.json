@@ -1,0 +1,44 @@
+{
+  "owner": "bloomberg",
+  "repo": "memray",
+  "branch": "main",
+  "groups": [
+    {"id": "g_entry", "name": "Entry Points", "label": "Entry Points"},
+    {"id": "g_hooks", "name": "Allocator Interception", "label": "Allocator Interception"},
+    {"id": "g_tracker", "name": "Tracking Core", "label": "Tracking Core"},
+    {"id": "g_writer", "name": "Capture File Writer", "label": "Capture File Writer"},
+    {"id": "g_reader", "name": "Capture File Reader", "label": "Capture File Reader"},
+    {"id": "g_report", "name": "Reporters", "label": "Reporters"}
+  ],
+  "nodes": [
+    {"id": "cli_main", "label": "memray CLI", "file": "_parse_args.py", "path": "src/memray/commands/_parse_args.py", "group": "Entry Points", "groupId": "g_entry", "desc": "Eleven subcommands registered in a SUBCOMMANDS dict, each imported only when it actually runs."},
+    {"id": "tracker_pyx", "label": "Tracker context manager", "file": "_memray.pyx", "path": "src/memray/_memray.pyx", "group": "Entry Points", "groupId": "g_entry", "desc": "Cython class users wrap code in; picks FileSink, SocketSink or NullSink from the destination."},
+    {"id": "symbol_hook", "label": "SymbolHook<T>", "file": "hooks.h", "path": "src/memray/_memray/hooks.h", "group": "Allocator Interception", "groupId": "g_hooks", "desc": "Per-symbol wrapper holding the original address so intercepted calls can chain through."},
+    {"id": "hooks_cpp", "label": "malloc/free interception", "file": "hooks.cpp", "path": "src/memray/_memray/hooks.cpp", "group": "Allocator Interception", "groupId": "g_hooks", "desc": "Definitions for every hooked libc and CPython symbol, forwarding to the tracker singleton."},
+    {"id": "tracker_core", "label": "Tracker singleton", "file": "tracking_api.cpp", "path": "src/memray/_memray/tracking_api.cpp", "group": "Tracking Core", "groupId": "g_tracker", "desc": "One process-wide tracker guarded by an adaptive mutex; owns the writer and native trace tree."},
+    {"id": "recursion_guard", "label": "RecursionGuard", "file": "tracking_api.h", "path": "src/memray/_memray/tracking_api.h", "group": "Tracking Core", "groupId": "g_tracker", "desc": "Thread-local flag that stops the profiler from profiling its own allocations."},
+    {"id": "frame_tree", "label": "FrameTree", "file": "frame_tree.h", "path": "src/memray/_memray/frame_tree.h", "group": "Tracking Core", "groupId": "g_tracker", "desc": "Trie of stack frames keyed by parent index plus frame id, so each stack becomes one integer."},
+    {"id": "record_writer", "label": "StreamingRecordWriter", "file": "record_writer.cpp", "path": "src/memray/_memray/record_writer.cpp", "group": "Capture File Writer", "groupId": "g_writer", "desc": "Packs record type, allocator id and pointer cache bits into a single leading byte."},
+    {"id": "sink", "label": "FileSink", "file": "sink.h", "path": "src/memray/_memray/sink.h", "group": "Capture File Writer", "groupId": "g_writer", "desc": "Stores captured records in a 16 MiB sliding buffer before a single lz4 pass at exit."},
+    {"id": "record_reader", "label": "RecordReader", "file": "record_reader.cpp", "path": "src/memray/_memray/record_reader.cpp", "group": "Capture File Reader", "groupId": "g_reader", "desc": "Replays the same byte stream, keeping a mirrored 15-slot pointer cache in lockstep with the writer."},
+    {"id": "high_water_mark", "label": "HighWaterMarkAggregator", "file": "snapshot.h", "path": "src/memray/_memray/snapshot.h", "group": "Capture File Reader", "groupId": "g_reader", "desc": "Tracks live allocations by location and records the heap peak between memory snapshots."},
+    {"id": "flamegraph", "label": "FlameGraphReporter", "file": "flamegraph.py", "path": "src/memray/reporters/flamegraph.py", "group": "Reporters", "groupId": "g_report", "desc": "Folds allocation stacks into a compact node table with an interned string registry."}
+  ],
+  "edges": [
+    {"from": "cli_main", "to": "tracker_pyx", "label": "creates tracker"},
+    {"from": "tracker_pyx", "to": "symbol_hook", "label": "installs hooks"},
+    {"from": "symbol_hook", "to": "hooks_cpp", "label": "chains original"},
+    {"from": "hooks_cpp", "to": "tracker_core", "label": "trackAllocation()"},
+    {"from": "tracker_core", "to": "recursion_guard", "label": "re-entrancy check"},
+    {"from": "tracker_core", "to": "frame_tree", "label": "stack index"},
+    {"from": "tracker_core", "to": "record_writer", "label": "append records"},
+    {"from": "recursion_guard", "to": "record_writer", "label": "safe recursion"},
+    {"from": "record_writer", "to": "sink", "label": "buffered bytes"},
+    {"from": "sink", "to": "record_reader", "label": "capture file"},
+    {"from": "record_reader", "to": "high_water_mark", "label": "replay allocations"},
+    {"from": "high_water_mark", "to": "record_writer", "label": "aggregated mode"},
+    {"from": "frame_tree", "to": "record_reader", "label": "trace indices"},
+    {"from": "high_water_mark", "to": "flamegraph", "label": "peak stacks"},
+    {"from": "record_reader", "to": "flamegraph", "label": "hybrid stacks"}
+  ]
+}
