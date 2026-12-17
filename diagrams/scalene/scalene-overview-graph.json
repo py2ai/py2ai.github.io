@@ -1,0 +1,43 @@
+{
+  "owner": "plasma-umass",
+  "repo": "scalene",
+  "branch": "master",
+  "groups": [
+    { "id": "launch", "title": "Entry and Drivers" },
+    { "id": "signals", "title": "Signal Plumbing" },
+    { "id": "cpu", "title": "CPU Sampling" },
+    { "id": "memory", "title": "Allocation Sampling" },
+    { "id": "heap", "title": "Native Interposer" },
+    { "id": "stats", "title": "Aggregation" }
+  ],
+  "nodes": [
+    { "id": "cli_entry", "label": "scalene CLI", "type": "argument layer", "description": "line 124, resolves --cpu and --memory switches into ScaleneArguments", "groupId": "launch", "path": "scalene/scalene_parseargs.py", "shape": "box" },
+    { "id": "profiler_core", "label": "Scalene", "type": "orchestrator", "description": "line 182, the 2000-line class that owns every timer and handler", "groupId": "launch", "path": "scalene/scalene_profiler.py", "shape": "hexagon" },
+    { "id": "tracer", "label": "ScaleneTracer", "type": "line tracker", "description": "line 106, sys.monitoring on 3.12+ and setprofile below that", "groupId": "launch", "path": "scalene/scalene_tracer.py", "shape": "box" },
+    { "id": "signal_mgr", "label": "ScaleneSignalManager", "type": "handler installer", "description": "line 50, installs handlers and arms the one-shot interval timer", "groupId": "signals", "path": "scalene/scalene_signal_manager.py", "shape": "box" },
+    { "id": "sigqueue", "label": "ScaleneSigQueue", "type": "deferred work queue", "description": "line 9, moves heavy work off the signal handler thread", "groupId": "signals", "path": "scalene/scalene_sigqueue.py", "shape": "box" },
+    { "id": "cpu_profiler", "label": "ScaleneCPUProfiler", "type": "sample classifier", "description": "line 47, splits each tick into Python time versus C time", "groupId": "cpu", "path": "scalene/scalene_cpu_profiler.py", "shape": "hexagon" },
+    { "id": "reservoir", "label": "sorted_reservoir", "type": "bounded buffer", "description": "line 12, Vitter sampling with geometric skips, 500 entries per line", "groupId": "cpu", "path": "scalene/sorted_reservoir.py", "shape": "box" },
+    { "id": "memory_profiler", "label": "ScaleneMemoryProfiler", "type": "record consumer", "description": "line 100, turns malloc and free records into per-line footprint", "groupId": "memory", "path": "scalene/scalene_memory_profiler.py", "shape": "hexagon" },
+    { "id": "mapfile_reader", "label": "ScaleneMapFile", "type": "ring reader", "description": "line 33, reads the shared log the C++ side appends to", "groupId": "memory", "path": "scalene/scalene_mapfile.py", "shape": "box" },
+    { "id": "interposer", "label": "libscalene", "type": "malloc shim", "description": "line 36, replaces PyMem domains and exports memcpy/strcpy", "groupId": "heap", "path": "src/source/libscalene.cpp", "shape": "hexagon" },
+    { "id": "sample_heap", "label": "SampleHeap", "type": "sampling allocator", "description": "line 55, 1 MB window and SIGXCPU raise per crossing", "groupId": "heap", "path": "src/include/sampleheap.hpp", "shape": "hexagon" },
+    { "id": "statistics", "label": "ScaleneStatistics", "type": "per-line store", "description": "line 536, nested dicts of frames to bytecode index to counters", "groupId": "stats", "path": "scalene/scalene_statistics.py", "shape": "box" }
+  ],
+  "edges": [
+    { "from": "cli_entry", "to": "profiler_core", "label": "builds the profiler" },
+    { "from": "profiler_core", "to": "tracer", "label": "enables line events" },
+    { "from": "profiler_core", "to": "signal_mgr", "label": "hands over signals" },
+    { "from": "signal_mgr", "to": "sigqueue", "label": "queues alloc work" },
+    { "from": "signal_mgr", "to": "cpu_profiler", "label": "arms the interval timer" },
+    { "from": "sigqueue", "to": "cpu_profiler", "label": "delivers tick context" },
+    { "from": "cpu_profiler", "to": "reservoir", "label": "keeps per-line timings" },
+    { "from": "cpu_profiler", "to": "statistics", "label": "python versus C split" },
+    { "from": "interposer", "to": "sample_heap", "label": "routes every malloc" },
+    { "from": "sample_heap", "to": "memory_profiler", "label": "writes sample records" },
+    { "from": "mapfile_reader", "to": "memory_profiler", "label": "drains the log" },
+    { "from": "memory_profiler", "to": "statistics", "label": "footprint deltas" },
+    { "from": "profiler_core", "to": "memory_profiler", "label": "drains per sample" },
+    { "from": "statistics", "to": "profiler_core", "label": "merged at shutdown" }
+  ]
+}

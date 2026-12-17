@@ -1,0 +1,137 @@
+flowchart TD
+
+subgraph group_launch["Unnamed"]
+  node_module_main["python -m scalene<br/>module entry"]
+  node_cli_entry["ScaleneParseArgs<br/>argument layer"]
+  node_profiler_core{{"Scalene<br/>orchestrator"}}
+  node_tracer["ScaleneTracer<br/>line tracker"]
+  node_thread_hooks["Thread.run shim<br/>thread registration"]
+end
+
+subgraph group_signals["Unnamed"]
+  node_signal_mgr["ScaleneSignalManager<br/>handler installer"]
+  node_sigqueue["ScaleneSigQueue<br/>deferred work queue"]
+  node_signals_defs["ScaleneSignals<br/>signal constants"]
+  node_sig_fns["setitimer shim<br/>timer replacement"]
+end
+
+subgraph group_cpu["Unnamed"]
+  node_cpu_profiler{{"ScaleneCPUProfiler<br/>sample classifier"}}
+  node_reservoir["sorted_reservoir<br/>bounded buffer"]
+  node_runningstats["RunningStats<br/>streaming statistics"]
+  node_client_timer["ScaleneClientTimer<br/>wall clock helper"]
+end
+
+subgraph group_memory["Unnamed"]
+  node_memory_profiler{{"ScaleneMemoryProfiler<br/>record consumer"}}
+  node_mapfile_reader["ScaleneMapFile<br/>ring reader"]
+  node_hll["HyperLogLog<br/>cardinality sketch"]
+  node_space_saving["Space-Saving table<br/>heavy hitter sketch"]
+  node_leak_analysis["ScaleneLeakAnalysis<br/>growth detector"]
+end
+
+subgraph group_heap["Unnamed"]
+  node_interposer{{"libscalene<br/>malloc shim"}}
+  node_sample_heap{{"SampleHeap<br/>sampling allocator"}}
+  node_poisson["PoissonSampler<br/>trigger"]
+  node_memcpy_sampler["MemcpySampler<br/>copy interposer"]
+  node_sample_file[("SampleFile<br/>shared mmap log")]
+  node_sharded_map["ShardedSizeMap<br/>size side table"]
+  node_pywhere["whereInPythonImpl<br/>frame walker"]
+  node_get_line_atomic["get_line_atomic<br/>lock page reader"]
+  node_native_unwind["native_unwind<br/>C stack unwinder"]
+end
+
+subgraph group_stats["Unnamed"]
+  node_statistics["ScaleneStatistics<br/>per-line store"]
+  node_output["ScaleneOutput<br/>report writer"]
+  node_json_out["JSON schema layer<br/>serializer"]
+end
+
+subgraph group_verify["Unnamed"]
+  node_lean_mem["MemorySampler.lean<br/>proof"]
+  node_tla_sig["SignalSafety.tla<br/>model check"]
+end
+
+node_module_main -->|"argv"| node_cli_entry
+node_cli_entry -->|"ScaleneArguments"| node_profiler_core
+node_profiler_core -->|"enable per file"| node_tracer
+node_profiler_core -->|"patches Thread.run"| node_thread_hooks
+node_profiler_core -->|"owns handlers"| node_signal_mgr
+node_signal_mgr -->|"reads constants"| node_signals_defs
+node_signal_mgr -->|"wraps setitimer"| node_sig_fns
+node_signal_mgr -->|"alloc and memcpy queues"| node_sigqueue
+node_sigqueue -->|"runs cpu_signal_handler"| node_cpu_profiler
+node_sigqueue -->|"runs malloc handler"| node_memory_profiler
+node_cpu_profiler -->|"per line histograms"| node_reservoir
+node_cpu_profiler -->|"utilization aggregates"| node_runningstats
+node_cpu_profiler -->|"monotonic stamps"| node_client_timer
+node_cpu_profiler -->|"cpu_samples_python vs cpu_samples_c"| node_statistics
+node_memory_profiler -->|"read_records loop"| node_mapfile_reader
+node_memory_profiler -->|"stack field decoded per record"| node_pywhere
+node_memory_profiler -->|"combined stack counts"| node_space_saving
+node_memory_profiler -->|"distinct stacks estimate"| node_hll
+node_memory_profiler -->|"current and peak footprint"| node_statistics
+node_memory_profiler -->|"growth series"| node_leak_analysis
+node_interposer -->|"HEAP_REDIRECT"| node_sample_heap
+node_interposer -->|"exports memcpy"| node_memcpy_sampler
+node_interposer -->|"free-threaded builds"| node_sharded_map
+node_sample_heap -->|"increment and decrement"| node_poisson
+node_sample_heap -->|"writeCount"| node_sample_file
+node_sample_heap -->|"attribute the trigger"| node_pywhere
+node_memcpy_sampler -->|"copy records"| node_sample_file
+node_pywhere -->|"native frames appended"| node_native_unwind
+node_sample_file -->|"reader under spinlock"| node_get_line_atomic
+node_get_line_atomic -->|"records handed back"| node_memory_profiler
+node_statistics -->|"table and flame view"| node_output
+node_statistics -->|"profile export"| node_json_out
+node_output -->|"printed at exit"| node_profiler_core
+node_lean_mem -->|"models the same interval rule"| node_poisson
+node_tla_sig -->|"checks handler safety"| node_signal_mgr
+
+click node_module_main "https://github.com/plasma-umass/scalene/blob/master/scalene/__main__.py"
+click node_cli_entry "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_parseargs.py"
+click node_profiler_core "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_profiler.py"
+click node_tracer "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_tracer.py"
+click node_thread_hooks "https://github.com/plasma-umass/scalene/blob/master/scalene/replacement_thread_start.py"
+click node_signal_mgr "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_signal_manager.py"
+click node_sigqueue "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_sigqueue.py"
+click node_signals_defs "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_signals.py"
+click node_sig_fns "https://github.com/plasma-umass/scalene/blob/master/scalene/replacement_signal_fns.py"
+click node_cpu_profiler "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_cpu_profiler.py"
+click node_reservoir "https://github.com/plasma-umass/scalene/blob/master/scalene/sorted_reservoir.py"
+click node_runningstats "https://github.com/plasma-umass/scalene/blob/master/scalene/runningstats.py"
+click node_client_timer "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_client_timer.py"
+click node_memory_profiler "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_memory_profiler.py"
+click node_mapfile_reader "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_mapfile.py"
+click node_hll "https://github.com/plasma-umass/scalene/blob/master/scalene/hyperloglog.py"
+click node_space_saving "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_utility.py"
+click node_leak_analysis "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_leak_analysis.py"
+click node_interposer "https://github.com/plasma-umass/scalene/blob/master/src/source/libscalene.cpp"
+click node_sample_heap "https://github.com/plasma-umass/scalene/blob/master/src/include/sampleheap.hpp"
+click node_poisson "https://github.com/plasma-umass/scalene/blob/master/src/include/poissonsampler.hpp"
+click node_memcpy_sampler "https://github.com/plasma-umass/scalene/blob/master/src/include/memcpysampler.hpp"
+click node_sample_file "https://github.com/plasma-umass/scalene/blob/master/src/include/samplefile.hpp"
+click node_sharded_map "https://github.com/plasma-umass/scalene/blob/master/src/include/sharded_size_map.hpp"
+click node_pywhere "https://github.com/plasma-umass/scalene/blob/master/src/source/pywhere.cpp"
+click node_get_line_atomic "https://github.com/plasma-umass/scalene/blob/master/src/source/get_line_atomic.cpp"
+click node_native_unwind "https://github.com/plasma-umass/scalene/blob/master/src/source/native_unwind.cpp"
+click node_statistics "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_statistics.py"
+click node_output "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_output.py"
+click node_json_out "https://github.com/plasma-umass/scalene/blob/master/scalene/scalene_json.py"
+click node_lean_mem "https://github.com/plasma-umass/scalene/blob/master/formal/lean/Scalene/MemorySampler.lean"
+click node_tla_sig "https://github.com/plasma-umass/scalene/blob/master/formal/tla/SignalSafety.tla"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_module_main,node_cli_entry,node_profiler_core,node_tracer,node_thread_hooks,node_lean_mem,node_tla_sig toneBlue
+class node_signal_mgr,node_sigqueue,node_signals_defs,node_sig_fns toneAmber
+class node_cpu_profiler,node_reservoir,node_runningstats,node_client_timer toneMint
+class node_memory_profiler,node_mapfile_reader,node_hll,node_space_saving,node_leak_analysis toneRose
+class node_interposer,node_sample_heap,node_poisson,node_memcpy_sampler,node_sample_file,node_sharded_map,node_pywhere,node_get_line_atomic,node_native_unwind toneIndigo
+class node_statistics,node_output,node_json_out toneTeal
