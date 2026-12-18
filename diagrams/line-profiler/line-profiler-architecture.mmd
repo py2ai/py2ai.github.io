@@ -1,0 +1,141 @@
+flowchart TD
+
+subgraph group_g1["Entry &amp; Config"]
+  node_kernel_main["main<br/>[kernprof.py]"]
+  node_builtin_inject["builtins&#91;'profile'&#93;<br/>[kernprof.py]"]
+  node_global_profiler["GlobalProfiler"]
+  node_config_source["ConfigSource<br/>[toml_config.py]"]
+end
+
+subgraph group_g2["Python Facade"]
+  node_lp_class["LineProfiler<br/>[line_profiler.py]"]
+  node_add_callable["add_callable<br/>[line_profiler.py]"]
+  node_add_module["add_module<br/>[line_profiler.py]"]
+  node_print_stats["print_stats<br/>[line_profiler.py]"]
+end
+
+subgraph group_g3["Cython Core"]
+  node_c_lp["LineProfiler &#40;cdef class&#41;<br/>[_line_profiler.pyx]"]
+  node_profiler_base["_LineProfilerBase<br/>[_profiler_base.pyx]"]
+  node_add_function["add_function<br/>[_profiler_base.pyx]"]
+  node_register_lines["_register_lines<br/>[_line_profiler.pyx]"]
+  node_manager["_LineProfilerManager<br/>[_line_profiler.pyx]"]
+end
+
+subgraph group_g4["Block Registry"]
+  node_block_hash["compute_block_hash<br/>[_line_profiler.pyx]"]
+  node_get_block["get_block<br/>[_line_profiler.pyx]"]
+  node_lookup_block["lookup_block<br/>[_line_profiler.pyx]"]
+  node_block["Block<br/>[_profile_data.hpp]"]
+  node_profile_entry["ProfileEntry<br/>[_profile_data.hpp]"]
+  node_line_index["LineIndex<br/>[_profile_data.hpp]"]
+  node_last_line["LastLine<br/>[_profile_data.hpp]"]
+end
+
+subgraph group_g5["Trace Backends"]
+  node_inner_trace_callback["inner_trace_callback<br/>[_line_profiler.pyx]"]
+  node_on_line_event["on_line_event<br/>[_line_profiler.pyx]"]
+  node_on_exit_event["on_exit_event<br/>[_line_profiler.pyx]"]
+  node_sysmon_state["_SysMonitoringState"]
+  node_eval_hook["lp_eval_frame<br/>[eval_frame_hook.h]"]
+  node_legacy_callback["populate_callback"]
+end
+
+subgraph group_g6["Timing"]
+  node_hp_timer["hpTimer<br/>[timers.c]"]
+  node_calibrate_tsc["calibrate_tsc<br/>[timers.c]"]
+  node_line_data["LineData<br/>[_profile_data.hpp]"]
+end
+
+subgraph group_g7["Reporting"]
+  node_get_stats["get_stats<br/>[_line_profiler.pyx]"]
+  node_line_stats["LineStats<br/>[line_profiler.py]"]
+  node_show_func["show_func<br/>[line_profiler.py]"]
+end
+
+node_kernel_main -->|"builds the profiler"| node_c_lp
+node_kernel_main -->|"-b flag"| node_builtin_inject
+node_kernel_main -->|"_kernprof_overwrite"| node_global_profiler
+node_kernel_main -->|"reads TOML"| node_config_source
+node_global_profiler -->|"re-wraps decorators"| node_lp_class
+node_lp_class -->|"public entry"| node_add_callable
+node_add_callable -->|"unwraps callables"| node_add_function
+node_lp_class -->|"bulk profiling"| node_add_module
+node_add_module -->|"per function"| node_add_function
+node_add_function -->|"hash&#40;co_code&#41;"| node_block_hash
+node_block_hash -->|"registry key"| node_get_block
+node_get_block -->|"cache miss"| node_lookup_block
+node_lookup_block -->|"find_block"| node_block
+node_block -->|"entries vector"| node_profile_entry
+node_profile_entry -->|"line to slot"| node_line_index
+node_profile_entry -->|"open frames"| node_last_line
+node_profile_entry -->|"lines vector"| node_line_data
+node_c_lp -->|"first sight of block"| node_register_lines
+node_register_lines -->|"get_or_add_block"| node_block
+node_c_lp -->|"per-thread state"| node_manager
+node_manager -->|"monitoring core"| node_sysmon_state
+node_manager -->|"pre-3.12 only"| node_eval_hook
+node_manager -->|"settrace core"| node_legacy_callback
+node_sysmon_state -->|"LINE event"| node_on_line_event
+node_sysmon_state -->|"RETURN and YIELD"| node_on_exit_event
+node_on_line_event -->|"is_line_event 1"| node_inner_trace_callback
+node_on_exit_event -->|"is_line_event 0"| node_inner_trace_callback
+node_inner_trace_callback -->|"per event"| node_get_block
+node_inner_trace_callback -->|"line_index lookup"| node_profile_entry
+node_inner_trace_callback -->|"two reads"| node_hp_timer
+node_calibrate_tsc -->|"ticks to ns"| node_hp_timer
+node_hp_timer -->|"delta added to total"| node_line_data
+node_c_lp -->|"public API"| node_get_stats
+node_get_stats -->|"walks entries"| node_profile_entry
+node_get_stats -->|"builds mapping"| node_line_stats
+node_line_stats -->|"timings"| node_show_func
+node_lp_class -->|"convenience call"| node_print_stats
+node_print_stats -->|"sort key"| node_get_stats
+node_print_stats -->|"one table per function"| node_show_func
+
+click node_kernel_main "https://github.com/pyutils/line_profiler/blob/main/kernprof.py"
+click node_builtin_inject "https://github.com/pyutils/line_profiler/blob/main/kernprof.py"
+click node_global_profiler "https://github.com/pyutils/line_profiler/blob/main/line_profiler/explicit_profiler.py"
+click node_config_source "https://github.com/pyutils/line_profiler/blob/main/line_profiler/toml_config.py"
+click node_lp_class "https://github.com/pyutils/line_profiler/blob/main/line_profiler/line_profiler.py"
+click node_add_callable "https://github.com/pyutils/line_profiler/blob/main/line_profiler/line_profiler.py"
+click node_add_module "https://github.com/pyutils/line_profiler/blob/main/line_profiler/line_profiler.py"
+click node_print_stats "https://github.com/pyutils/line_profiler/blob/main/line_profiler/line_profiler.py"
+click node_c_lp "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_line_profiler.pyx"
+click node_profiler_base "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_profiler_base.pyx"
+click node_add_function "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_profiler_base.pyx"
+click node_register_lines "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_line_profiler.pyx"
+click node_manager "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_line_profiler.pyx"
+click node_block_hash "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_line_profiler.pyx"
+click node_get_block "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_line_profiler.pyx"
+click node_lookup_block "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_line_profiler.pyx"
+click node_block "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_profile_data.hpp"
+click node_profile_entry "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_profile_data.hpp"
+click node_line_index "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_profile_data.hpp"
+click node_last_line "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_profile_data.hpp"
+click node_inner_trace_callback "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_line_profiler.pyx"
+click node_on_line_event "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_line_profiler.pyx"
+click node_on_exit_event "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_line_profiler.pyx"
+click node_sysmon_state "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_sys_monitoring.pyx"
+click node_eval_hook "https://github.com/pyutils/line_profiler/blob/main/line_profiler/eval_frame_hook.h"
+click node_legacy_callback "https://github.com/pyutils/line_profiler/blob/main/line_profiler/c_trace_callbacks.c"
+click node_hp_timer "https://github.com/pyutils/line_profiler/blob/main/line_profiler/timers.c"
+click node_calibrate_tsc "https://github.com/pyutils/line_profiler/blob/main/line_profiler/timers.c"
+click node_line_data "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_profile_data.hpp"
+click node_get_stats "https://github.com/pyutils/line_profiler/blob/main/line_profiler/_line_profiler.pyx"
+click node_line_stats "https://github.com/pyutils/line_profiler/blob/main/line_profiler/line_profiler.py"
+click node_show_func "https://github.com/pyutils/line_profiler/blob/main/line_profiler/line_profiler.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_kernel_main,node_builtin_inject,node_global_profiler,node_config_source,node_get_stats,node_line_stats,node_show_func toneBlue
+class node_lp_class,node_add_callable,node_add_module,node_print_stats toneAmber
+class node_c_lp,node_profiler_base,node_add_function,node_register_lines,node_manager toneMint
+class node_block_hash,node_get_block,node_lookup_block,node_block,node_profile_entry,node_line_index,node_last_line toneRose
+class node_inner_trace_callback,node_on_line_event,node_on_exit_event,node_sysmon_state,node_eval_hook,node_legacy_callback toneIndigo
+class node_hp_timer,node_calibrate_tsc,node_line_data toneTeal
