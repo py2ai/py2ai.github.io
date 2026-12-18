@@ -1,0 +1,44 @@
+{
+  "owner": "P403n1x87",
+  "repo": "austin",
+  "branch": "master",
+  "groups": [
+    { "id": "entry", "name": "Entry", "label": "CLI & sampling loop" },
+    { "id": "target", "name": "Target", "label": "Process introspection" },
+    { "id": "unwind", "name": "Unwind", "label": "Frame stack capture" },
+    { "id": "cache", "name": "Caches", "label": "Frame & string identity" },
+    { "id": "emit", "name": "Encoder", "label": "MOJO event stream" },
+    { "id": "tasks", "name": "Tasks", "label": "Asyncio task graph" }
+  ],
+  "nodes": [
+    { "id": "main", "label": "main", "file": "src/austin.c", "path": "src/austin.c", "group": "entry", "groupId": "entry", "shape": "hexagon", "desc": "C entry point: parses env and argv, then hands over to austin()" },
+    { "id": "parse_args", "label": "parse_args", "file": "src/argparse.c", "path": "src/argparse.c", "group": "entry", "groupId": "entry", "shape": "box", "desc": "Fills the global pargs struct, including the 100 us default interval" },
+    { "id": "austin", "label": "austin", "file": "src/austin.c", "path": "src/austin.c", "group": "entry", "groupId": "entry", "shape": "box", "desc": "Installs the event handler, creates py_proc, then attaches or spawns" },
+    { "id": "proc_attach", "label": "py_proc__attach", "file": "src/py_proc.c", "path": "src/py_proc.c", "group": "target", "groupId": "target", "shape": "box", "desc": "Attaches to a live PID and starts resolving remote symbols" },
+    { "id": "proc_init", "label": "_py_proc__init", "file": "src/linux/py_proc.h", "path": "src/linux/py_proc.h", "group": "target", "groupId": "target", "shape": "box", "desc": "Reads /proc maps, checks read permission, records page size" },
+    { "id": "sample", "label": "py_proc__sample", "file": "src/py_proc.c", "path": "src/py_proc.c", "group": "target", "groupId": "target", "shape": "box", "desc": "One sampling tick across every interpreter and thread" },
+    { "id": "thread_unwind", "label": "py_thread__unwind", "file": "src/py_thread.c", "path": "src/py_thread.c", "group": "unwind", "groupId": "unwind", "shape": "box", "desc": "Walks iframe, cframe or frame chains depending on the CPython version" },
+    { "id": "native_walk", "label": "_py_thread__unwind_native_frame_stack", "file": "src/linux/py_thread.h", "path": "src/linux/py_thread.h", "group": "unwind", "groupId": "unwind", "shape": "box", "desc": "Frame-pointer walk with CFI fallback, only in native mode" },
+    { "id": "frame_key", "label": "py_frame_key", "file": "src/frame.h", "path": "src/frame.h", "group": "cache", "groupId": "cache", "shape": "box", "desc": "Packs code address and lasti into one 32-bit-safe frame key" },
+    { "id": "stack_end", "label": "mojo_event_handler__handle_stack_end", "file": "src/events.c", "path": "src/events.c", "group": "emit", "groupId": "emit", "shape": "box", "desc": "Drains the frame stack into frame references plus metrics" },
+    { "id": "mojo_integer", "label": "mojo_integer", "file": "src/mojo.h", "path": "src/mojo.h", "group": "emit", "groupId": "emit", "shape": "box", "desc": "6-bit first byte plus 7-bit continuation varint encoder" },
+    { "id": "task_scan", "label": "py_asyncio__scan_tasks_begin", "file": "src/py_asyncio.c", "path": "src/py_asyncio.c", "group": "tasks", "groupId": "tasks", "shape": "box", "desc": "Opens the asyncio task sweep on CPython 3.14 and later" }
+  ],
+  "edges": [
+    { "from": "main", "to": "parse_args", "label": "argv" },
+    { "from": "main", "to": "austin", "label": "run" },
+    { "from": "austin", "to": "proc_attach", "label": "-p PID" },
+    { "from": "austin", "to": "proc_init", "label": "spawned child" },
+    { "from": "proc_attach", "to": "proc_init", "label": "pid" },
+    { "from": "proc_init", "to": "sample", "label": "istate_raddr" },
+    { "from": "austin", "to": "sample", "label": "paced loop" },
+    { "from": "sample", "to": "thread_unwind", "label": "per thread" },
+    { "from": "thread_unwind", "to": "native_walk", "label": "-n only" },
+    { "from": "thread_unwind", "to": "frame_key", "label": "code + lasti" },
+    { "from": "frame_key", "to": "stack_end", "label": "frame refs" },
+    { "from": "thread_unwind", "to": "stack_end", "label": "frame stack" },
+    { "from": "sample", "to": "task_scan", "label": "3.14+" },
+    { "from": "task_scan", "to": "stack_end", "label": "task events", "style": "dashed" },
+    { "from": "stack_end", "to": "mojo_integer", "label": "varint body" }
+  ]
+}
