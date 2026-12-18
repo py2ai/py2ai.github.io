@@ -1,0 +1,42 @@
+{
+  "owner": "pythonspeed",
+  "repo": "filprofiler",
+  "branch": "master",
+  "groups": [
+    {"id": "g_launch", "name": "Launch", "label": "Launch"},
+    {"id": "g_hooks", "name": "Allocator Interception", "label": "Allocator Interception"},
+    {"id": "g_attr", "name": "Stack Attribution", "label": "Stack Attribution"},
+    {"id": "g_track", "name": "Allocation Bookkeeping", "label": "Allocation Bookkeeping"},
+    {"id": "g_oom", "name": "Out-of-Memory Guard", "label": "Out-of-Memory Guard"},
+    {"id": "g_out", "name": "Report Output", "label": "Report Output"}
+  ],
+  "nodes": [
+    {"id": "launcher", "label": "fil-profile launcher", "file": "_script.py", "path": "filprofiler/_script.py", "group": "Launch", "groupId": "g_launch", "desc": "Two-stage CLI: stage_1 sets preload variables then execve()s a fresh interpreter, where stage_2 runs."},
+    {"id": "main_entry", "label": "Embedding main()", "file": "main.c", "path": "filprofiler/main.c", "group": "Launch", "groupId": "g_launch", "desc": "Thirteen-line C shim whose only job is to call Py_BytesMain under the preloaded library."},
+    {"id": "preload_c", "label": "Interposed libc symbols", "file": "_filpreload.c", "path": "filpreload/src/_filpreload.c", "group": "Allocator Interception", "groupId": "g_hooks", "desc": "Defines malloc, calloc, realloc, free, posix_memalign, aligned_alloc, mmap, munmap, pthread_create and fork alongside dlsym'd real versions."},
+    {"id": "tracer_py", "label": "ctypes preload handle", "file": "_tracer.py", "path": "filprofiler/_tracer.py", "group": "Stack Attribution", "groupId": "g_attr", "desc": "PyDLL handle used to flip tracking on, register the C trace function, and dump the peak at exit."},
+    {"id": "fil_tracer", "label": "fil_tracer callback", "file": "_filpreload.c", "path": "filpreload/src/_filpreload.c", "group": "Stack Attribution", "groupId": "g_attr", "desc": "C-level PyEval_SetTrace hook turning PyTrace_CALL/RETURN/LINE events into push/pop of the thread's Python stack."},
+    {"id": "rust_api", "label": "pymemprofile_* exports", "file": "lib.rs", "path": "filpreload/src/lib.rs", "group": "Allocator Interception", "groupId": "g_hooks", "desc": "no_mangle extern \"C\" functions the C hooks call into, wrapping one globally locked TrackerState."},
+    {"id": "tracker", "label": "AllocationTracker", "file": "memorytracking.rs", "path": "memapi/src/memorytracking.rs", "group": "Allocation Bookkeeping", "groupId": "g_track", "desc": "Address-to-allocation maps plus current and peak per-callstack byte vectors; the peak snapshot is what gets reported."},
+    {"id": "range_map", "label": "RangeMap", "file": "rangemap.rs", "path": "memapi/src/rangemap.rs", "group": "Allocation Bookkeeping", "groupId": "g_track", "desc": "Interval map so a single munmap can cut a chunk out of the middle of a tracked anonymous mapping."},
+    {"id": "oom_guard", "label": "OutOfMemoryEstimator", "file": "oom.rs", "path": "memapi/src/oom.rs", "group": "Out-of-Memory Guard", "groupId": "g_oom", "desc": "Polls available bytes and cgroup limits, then exits with code 53 after flushing a partial flamegraph."},
+    {"id": "flamegraph", "label": "FlamegraphCallstacks", "file": "flamegraph.rs", "path": "memapi/src/flamegraph.rs", "group": "Report Output", "groupId": "g_out", "desc": "Folds callstacks into the folded-stack text format and folds SVG variants for peak and current memory."},
+    {"id": "line_cache", "label": "LineCacher", "file": "linecache.rs", "path": "memapi/src/linecache.rs", "group": "Report Output", "groupId": "g_out", "desc": "Calls Python's linecache under the GIL so each frame gets its real source line instead of a re-implementation."},
+    {"id": "report_py", "label": "render_report", "file": "_report.py", "path": "filprofiler/_report.py", "group": "Report Output", "groupId": "g_out", "desc": "Writes index.html and rewrites the generated SVGs with clickable source links."}
+  ],
+  "edges": [
+    {"from": "launcher", "to": "main_entry", "label": "execve()"},
+    {"from": "launcher", "to": "preload_c", "label": "LD_PRELOAD path"},
+    {"from": "tracer_py", "to": "preload_c", "label": "ctypes calls"},
+    {"from": "preload_c", "to": "fil_tracer", "label": "PyEval_SetTrace"},
+    {"from": "fil_tracer", "to": "rust_api", "label": "start_call()"},
+    {"from": "preload_c", "to": "rust_api", "label": "add_allocation()"},
+    {"from": "rust_api", "to": "tracker", "label": "locked update"},
+    {"from": "tracker", "to": "range_map", "label": "anon mmap spans"},
+    {"from": "rust_api", "to": "oom_guard", "label": "too_big_allocation()"},
+    {"from": "tracker", "to": "flamegraph", "label": "combine_callstacks()"},
+    {"from": "flamegraph", "to": "line_cache", "label": "source lines"},
+    {"from": "flamegraph", "to": "report_py", "label": "SVG files"},
+    {"from": "oom_guard", "to": "flamegraph", "label": "dump then exit 53"}
+  ]
+}

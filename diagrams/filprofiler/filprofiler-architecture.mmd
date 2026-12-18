@@ -1,0 +1,136 @@
+flowchart TD
+
+subgraph group_g_cli["Launch and CLI"]
+  node_stage1["stage_1&#40;&#41;<br/>[_script.py]"]
+  node_stage2["stage_2&#40;&#41;<br/>[_script.py]"]
+  node_main_c["Py_BytesMain shim<br/>[main.c]"]
+  node_api_profile["profile&#40;&#41; API<br/>[api.py]"]
+  node_ipython_magic["FilMagics<br/>[_ipython.py]"]
+end
+
+subgraph group_g_hooks["Allocator Hooks"]
+  node_preload_ctor["constructor&#40;&#41;<br/>[_filpreload.c]"]
+  node_malloc_hook["malloc/calloc/realloc/free<br/>[_filpreload.c]"]
+  node_mmap_hook["fil_mmap_impl&#40;&#41;<br/>[_filpreload.c]"]
+  node_thread_hook["pthread_create wrapper<br/>[_filpreload.c]"]
+  node_reentrancy["should_track_memory&#40;&#41;<br/>[_filpreload.c]"]
+  node_interpose_h["DYLD_INTERPOSE macro<br/>[interpose.h]"]
+end
+
+subgraph group_g_attr["Stack Attribution"]
+  node_fil_tracer["fil_tracer&#40;&#41;<br/>[_filpreload.c]"]
+  node_code_extra["extra_code_index<br/>[_filpreload.c]"]
+  node_register_tracer["register_fil_tracer&#40;&#41;<br/>[lib.rs]"]
+  node_thread_callstack["THREAD_CALLSTACK<br/>[lib.rs]"]
+  node_tracer_py["start_tracing&#40;&#41;<br/>[_tracer.py]"]
+end
+
+subgraph group_g_core["Tracking Core"]
+  node_tracker_state["TRACKER_STATE<br/>[lib.rs]"]
+  node_allocation_tracker["AllocationTracker<br/>[memorytracking.rs]"]
+  node_allocation_rec["Allocation<br/>[memorytracking.rs]"]
+  node_peak_snapshot["check_if_new_peak&#40;&#41;<br/>[memorytracking.rs]"]
+  node_interner["CallstackInterner<br/>[memorytracking.rs]"]
+  node_range_map["RangeMap::remove&#40;&#41;<br/>[rangemap.rs]"]
+  node_ffi_libc["LIBC symbols<br/>[ffi.rs]"]
+  node_mmap_wrapper["munmap_wrapper&#40;&#41;<br/>[mmap.rs]"]
+  node_jemalloc["jemalloc global allocator<br/>[lib.rs]"]
+end
+
+subgraph group_g_oom["OOM Guard"]
+  node_oom_estimator["OutOfMemoryEstimator<br/>[oom.rs]"]
+  node_real_meminfo["RealMemoryInfo<br/>[oom.rs]"]
+end
+
+subgraph group_g_render["Rendering"]
+  node_flamegraph["FlamegraphCallstacks<br/>[flamegraph.rs]"]
+  node_line_cache["LineCacher<br/>[linecache.rs]"]
+  node_python_bridge["python::get_source_line&#40;&#41;<br/>[python.rs]"]
+end
+
+subgraph group_g_report["Report Assembly"]
+  node_report_py["render_report&#40;&#41;<br/>[_report.py]"]
+  node_cachegrind["benchmark&#40;&#41;<br/>[_cachegrind.py]"]
+end
+
+node_stage1 -->|"LD_PRELOAD"| node_preload_ctor
+node_stage1 -->|"execve&#40;&#41;"| node_stage2
+node_stage2 -->|"start_tracing&#40;&#41;"| node_tracer_py
+node_tracer_py -->|"ctypes"| node_register_tracer
+node_register_tracer -->|"PyEval_SetTrace"| node_fil_tracer
+node_fil_tracer -->|"cache ids"| node_code_extra
+node_code_extra -->|"push frames"| node_thread_callstack
+node_thread_hook -->|"clone parent"| node_thread_callstack
+node_malloc_hook -->|"guard"| node_reentrancy
+node_mmap_hook -->|"guard"| node_reentrancy
+node_malloc_hook -->|"lock"| node_tracker_state
+node_mmap_hook -->|"lock"| node_tracker_state
+node_reentrancy -->|"gate"| node_tracker_state
+node_preload_ctor -->|"initialize&#40;&#41;"| node_ffi_libc
+node_tracker_state -->|"owns"| node_allocation_tracker
+node_tracker_state -->|"owns"| node_oom_estimator
+node_tracker_state -->|"bookkeeping heap"| node_jemalloc
+node_allocation_tracker -->|"stores"| node_allocation_rec
+node_allocation_tracker -->|"dedupe"| node_interner
+node_allocation_tracker -->|"on free"| node_peak_snapshot
+node_allocation_tracker -->|"anon mmaps"| node_range_map
+node_mmap_wrapper -->|"real munmap"| node_ffi_libc
+node_mmap_wrapper -->|"trim spans"| node_range_map
+node_oom_estimator -->|"probe"| node_real_meminfo
+node_oom_estimator -->|"flush at OOM"| node_flamegraph
+node_allocation_tracker -->|"combine_callstacks&#40;&#41;"| node_flamegraph
+node_flamegraph -->|"frame text"| node_line_cache
+node_line_cache -->|"GIL"| node_python_bridge
+node_flamegraph -->|"peak SVGs"| node_report_py
+node_stage2 -->|"opens report"| node_report_py
+node_api_profile -->|"same entry"| node_tracer_py
+node_ipython_magic -->|"magic"| node_api_profile
+node_main_c -->|"interpreter start"| node_stage2
+node_stage2 -->|"benchmark mode"| node_cachegrind
+
+click node_stage1 "https://github.com/pythonspeed/filprofiler/blob/master/filprofiler/_script.py"
+click node_stage2 "https://github.com/pythonspeed/filprofiler/blob/master/filprofiler/_script.py"
+click node_main_c "https://github.com/pythonspeed/filprofiler/blob/master/filprofiler/main.c"
+click node_api_profile "https://github.com/pythonspeed/filprofiler/blob/master/filprofiler/api.py"
+click node_ipython_magic "https://github.com/pythonspeed/filprofiler/blob/master/filprofiler/_ipython.py"
+click node_preload_ctor "https://github.com/pythonspeed/filprofiler/blob/master/filpreload/src/_filpreload.c"
+click node_malloc_hook "https://github.com/pythonspeed/filprofiler/blob/master/filpreload/src/_filpreload.c"
+click node_mmap_hook "https://github.com/pythonspeed/filprofiler/blob/master/filpreload/src/_filpreload.c"
+click node_thread_hook "https://github.com/pythonspeed/filprofiler/blob/master/filpreload/src/_filpreload.c"
+click node_reentrancy "https://github.com/pythonspeed/filprofiler/blob/master/filpreload/src/_filpreload.c"
+click node_interpose_h "https://github.com/pythonspeed/filprofiler/blob/master/filpreload/src/interpose.h"
+click node_fil_tracer "https://github.com/pythonspeed/filprofiler/blob/master/filpreload/src/_filpreload.c"
+click node_code_extra "https://github.com/pythonspeed/filprofiler/blob/master/filpreload/src/_filpreload.c"
+click node_register_tracer "https://github.com/pythonspeed/filprofiler/blob/master/filpreload/src/lib.rs"
+click node_thread_callstack "https://github.com/pythonspeed/filprofiler/blob/master/filpreload/src/lib.rs"
+click node_tracer_py "https://github.com/pythonspeed/filprofiler/blob/master/filprofiler/_tracer.py"
+click node_tracker_state "https://github.com/pythonspeed/filprofiler/blob/master/filpreload/src/lib.rs"
+click node_allocation_tracker "https://github.com/pythonspeed/filprofiler/blob/master/memapi/src/memorytracking.rs"
+click node_allocation_rec "https://github.com/pythonspeed/filprofiler/blob/master/memapi/src/memorytracking.rs"
+click node_peak_snapshot "https://github.com/pythonspeed/filprofiler/blob/master/memapi/src/memorytracking.rs"
+click node_interner "https://github.com/pythonspeed/filprofiler/blob/master/memapi/src/memorytracking.rs"
+click node_range_map "https://github.com/pythonspeed/filprofiler/blob/master/memapi/src/rangemap.rs"
+click node_ffi_libc "https://github.com/pythonspeed/filprofiler/blob/master/memapi/src/ffi.rs"
+click node_mmap_wrapper "https://github.com/pythonspeed/filprofiler/blob/master/memapi/src/mmap.rs"
+click node_jemalloc "https://github.com/pythonspeed/filprofiler/blob/master/filpreload/src/lib.rs"
+click node_oom_estimator "https://github.com/pythonspeed/filprofiler/blob/master/memapi/src/oom.rs"
+click node_real_meminfo "https://github.com/pythonspeed/filprofiler/blob/master/memapi/src/oom.rs"
+click node_flamegraph "https://github.com/pythonspeed/filprofiler/blob/master/memapi/src/flamegraph.rs"
+click node_line_cache "https://github.com/pythonspeed/filprofiler/blob/master/memapi/src/linecache.rs"
+click node_python_bridge "https://github.com/pythonspeed/filprofiler/blob/master/memapi/src/python.rs"
+click node_report_py "https://github.com/pythonspeed/filprofiler/blob/master/filprofiler/_report.py"
+click node_cachegrind "https://github.com/pythonspeed/filprofiler/blob/master/filprofiler/_cachegrind.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_stage1,node_stage2,node_main_c,node_api_profile,node_ipython_magic,node_report_py,node_cachegrind toneBlue
+class node_preload_ctor,node_malloc_hook,node_mmap_hook,node_thread_hook,node_reentrancy,node_interpose_h toneAmber
+class node_fil_tracer,node_code_extra,node_register_tracer,node_thread_callstack,node_tracer_py toneMint
+class node_tracker_state,node_allocation_tracker,node_allocation_rec,node_peak_snapshot,node_interner,node_range_map,node_ffi_libc,node_mmap_wrapper,node_jemalloc toneRose
+class node_oom_estimator,node_real_meminfo toneIndigo
+class node_flamegraph,node_line_cache,node_python_bridge toneTeal
