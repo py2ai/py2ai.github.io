@@ -1,0 +1,151 @@
+flowchart TD
+
+subgraph group_api["Public API"]
+  node_vcr_init["vcr/__init__.py<br/>[__init__.py]"]
+  node_vcr_config["VCR<br/>[config.py]"]
+  node_merge_config["get_merged_config&#40;&#41;<br/>[config.py]"]
+  node_vcr_mixin["VCRMixin / VCRTestCase<br/>[unittest.py]"]
+end
+
+subgraph group_core["Cassette Core"]
+  node_ctx["CassetteContextDecorator<br/>[cassette.py]"]
+  node_cassette["Cassette<br/>[cassette.py]"]
+  node_cassette_load["_load&#40;&#41;<br/>[cassette.py]"]
+  node_play_response["play_response&#40;&#41;<br/>[cassette.py]"]
+  node_cassette_save["_save&#40;&#41;<br/>[cassette.py]"]
+  node_cassette_persist["_persist&#40;&#41;<br/>[cassette.py]"]
+  node_record_mode["RecordMode<br/>[record_mode.py]"]
+  node_errors["vcr.errors<br/>[errors.py]"]
+end
+
+subgraph group_matching["Request Matching"]
+  node_requests_match["requests_match&#40;&#41;<br/>[matchers.py]"]
+  node_matcher_method["method<br/>[matchers.py]"]
+  node_matcher_uri["uri<br/>[matchers.py]"]
+  node_matcher_query["query<br/>[matchers.py]"]
+  node_matcher_body["body<br/>[matchers.py]"]
+  node_filters["filters<br/>[filters.py]"]
+end
+
+subgraph group_patch["Patch Layer"]
+  node_patcher_builder["CassettePatcherBuilder<br/>[patch.py]"]
+  node_patcher_names["PATCHER_NAMES<br/>[patch.py]"]
+  node_bindings["_CassetteBindings<br/>[patch.py]"]
+  node_force_reset["reset_connections&#40;&#41;<br/>[patch.py]"]
+  node_connection_remover["ConnectionRemover<br/>[patch.py]"]
+end
+
+subgraph group_stubs["Protocol Stubs"]
+  node_vcr_connection["VCRConnection<br/>[__init__.py]"]
+  node_vcr_response["VCRHTTPResponse<br/>[__init__.py]"]
+  node_fake_socket["VCRFakeSocket<br/>[__init__.py]"]
+  node_httpx_stub["httpx_stubs<br/>[httpx_stubs.py]"]
+  node_aiohttp_stub["aiohttp_stubs<br/>[aiohttp_stubs.py]"]
+  node_urllib3_stub["urllib3_stubs<br/>[urllib3_stubs.py]"]
+  node_requests_stub["requests_stubs<br/>[requests_stubs.py]"]
+end
+
+subgraph group_storage["Storage &amp; Format"]
+  node_request["Request<br/>[request.py]"]
+  node_serialize["serialize<br/>[serialize.py]"]
+  node_yaml_serializer["yamlserializer<br/>[yamlserializer.py]"]
+  node_filesystem["FilesystemPersister<br/>[filesystem.py]"]
+end
+
+node_vcr_init -->|"default_vcr = VCR&#40;&#41;"| node_vcr_config
+node_vcr_init -->|"mode alias"| node_record_mode
+node_vcr_config -->|"kwargs merge"| node_merge_config
+node_vcr_config -->|"validate_record_mode&#40;&#41;"| node_record_mode
+node_vcr_config -->|"Cassette.use_arg_getter"| node_ctx
+node_vcr_mixin -->|"VCR&#40;**kwargs&#41;"| node_vcr_config
+node_vcr_mixin -->|"__enter__ / exit"| node_ctx
+node_ctx -->|"cls.load&#40;&#41;"| node_cassette
+node_ctx -->|"patch_cassette&#40;&#41;"| node_patcher_builder
+node_cassette -->|"load&#40;&#41;"| node_cassette_load
+node_cassette -->|"_try_play_response&#40;&#41;"| node_play_response
+node_cassette -->|"__exit__"| node_cassette_save
+node_cassette -->|"write_protected"| node_record_mode
+node_cassette_load -->|"load_cassette&#40;&#41;"| node_filesystem
+node_cassette_load -->|"Request._from_dict"| node_request
+node_cassette_load -->|"decode warning"| node_errors
+node_play_response -->|"_responses&#40;&#41;"| node_requests_match
+node_play_response -->|"matched pair"| node_request
+node_play_response -->|"unhandled request"| node_errors
+node_cassette_save -->|"_persist&#40;&#41;"| node_cassette_persist
+node_cassette_persist -->|"before_save hooks"| node_filters
+node_cassette_persist -->|"serialize&#40;&#41;"| node_serialize
+node_cassette_persist -->|"save_cassette&#40;&#41;"| node_filesystem
+node_serialize -->|"serializer.serialize&#40;&#41;"| node_yaml_serializer
+node_requests_match -->|"match_on entry"| node_matcher_method
+node_requests_match -->|"match_on entry"| node_matcher_uri
+node_requests_match -->|"match_on entry"| node_matcher_query
+node_requests_match -->|"match_on entry"| node_matcher_body
+node_matcher_query -->|"sorted pair list"| node_request
+node_patcher_builder -->|"skip_patchers check"| node_patcher_names
+node_patcher_builder -->|"_bindings.use"| node_bindings
+node_patcher_builder -->|"httplib patcher"| node_vcr_connection
+node_patcher_builder -->|"urllib3 patcher"| node_urllib3_stub
+node_patcher_builder -->|"requests patcher"| node_requests_stub
+node_patcher_builder -->|"_aiohttp&#40;&#41;"| node_aiohttp_stub
+node_patcher_builder -->|"_httpx&#40;&#41;"| node_httpx_stub
+node_patcher_builder -->|"pool cleanup"| node_connection_remover
+node_bindings -->|"reset_connections&#40;&#41;"| node_force_reset
+node_vcr_connection -->|"getresponse&#40;&#41;"| node_vcr_response
+node_vcr_connection -->|"self._sock"| node_fake_socket
+node_vcr_connection -->|"play / append"| node_cassette
+node_vcr_connection -->|"Request&#40;method, uri, body&#41;"| node_request
+node_httpx_stub -->|"_try_play_response&#40;&#41;"| node_cassette
+node_aiohttp_stub -->|"play_responses&#40;&#41;"| node_cassette
+node_urllib3_stub -->|"subclass"| node_vcr_connection
+node_requests_stub -->|"subclass"| node_vcr_connection
+node_yaml_serializer -->|"cassette text"| node_filesystem
+node_filesystem -->|"deserialize&#40;&#41;"| node_serialize
+
+click node_vcr_init "https://github.com/kevin1024/vcrpy/blob/master/vcr/__init__.py"
+click node_vcr_config "https://github.com/kevin1024/vcrpy/blob/master/vcr/config.py"
+click node_merge_config "https://github.com/kevin1024/vcrpy/blob/master/vcr/config.py"
+click node_vcr_mixin "https://github.com/kevin1024/vcrpy/blob/master/vcr/unittest.py"
+click node_ctx "https://github.com/kevin1024/vcrpy/blob/master/vcr/cassette.py"
+click node_cassette "https://github.com/kevin1024/vcrpy/blob/master/vcr/cassette.py"
+click node_cassette_load "https://github.com/kevin1024/vcrpy/blob/master/vcr/cassette.py"
+click node_play_response "https://github.com/kevin1024/vcrpy/blob/master/vcr/cassette.py"
+click node_cassette_save "https://github.com/kevin1024/vcrpy/blob/master/vcr/cassette.py"
+click node_cassette_persist "https://github.com/kevin1024/vcrpy/blob/master/vcr/cassette.py"
+click node_record_mode "https://github.com/kevin1024/vcrpy/blob/master/vcr/record_mode.py"
+click node_errors "https://github.com/kevin1024/vcrpy/blob/master/vcr/errors.py"
+click node_requests_match "https://github.com/kevin1024/vcrpy/blob/master/vcr/matchers.py"
+click node_matcher_method "https://github.com/kevin1024/vcrpy/blob/master/vcr/matchers.py"
+click node_matcher_uri "https://github.com/kevin1024/vcrpy/blob/master/vcr/matchers.py"
+click node_matcher_query "https://github.com/kevin1024/vcrpy/blob/master/vcr/matchers.py"
+click node_matcher_body "https://github.com/kevin1024/vcrpy/blob/master/vcr/matchers.py"
+click node_filters "https://github.com/kevin1024/vcrpy/blob/master/vcr/filters.py"
+click node_patcher_builder "https://github.com/kevin1024/vcrpy/blob/master/vcr/patch.py"
+click node_patcher_names "https://github.com/kevin1024/vcrpy/blob/master/vcr/patch.py"
+click node_bindings "https://github.com/kevin1024/vcrpy/blob/master/vcr/patch.py"
+click node_force_reset "https://github.com/kevin1024/vcrpy/blob/master/vcr/patch.py"
+click node_connection_remover "https://github.com/kevin1024/vcrpy/blob/master/vcr/patch.py"
+click node_vcr_connection "https://github.com/kevin1024/vcrpy/blob/master/vcr/stubs/__init__.py"
+click node_vcr_response "https://github.com/kevin1024/vcrpy/blob/master/vcr/stubs/__init__.py"
+click node_fake_socket "https://github.com/kevin1024/vcrpy/blob/master/vcr/stubs/__init__.py"
+click node_httpx_stub "https://github.com/kevin1024/vcrpy/blob/master/vcr/stubs/httpx_stubs.py"
+click node_aiohttp_stub "https://github.com/kevin1024/vcrpy/blob/master/vcr/stubs/aiohttp_stubs.py"
+click node_urllib3_stub "https://github.com/kevin1024/vcrpy/blob/master/vcr/stubs/urllib3_stubs.py"
+click node_requests_stub "https://github.com/kevin1024/vcrpy/blob/master/vcr/stubs/requests_stubs.py"
+click node_request "https://github.com/kevin1024/vcrpy/blob/master/vcr/request.py"
+click node_serialize "https://github.com/kevin1024/vcrpy/blob/master/vcr/serialize.py"
+click node_yaml_serializer "https://github.com/kevin1024/vcrpy/blob/master/vcr/serializers/yamlserializer.py"
+click node_filesystem "https://github.com/kevin1024/vcrpy/blob/master/vcr/persisters/filesystem.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_vcr_init,node_vcr_config,node_merge_config,node_vcr_mixin toneBlue
+class node_ctx,node_cassette,node_cassette_load,node_play_response,node_cassette_save,node_cassette_persist,node_record_mode,node_errors toneAmber
+class node_requests_match,node_matcher_method,node_matcher_uri,node_matcher_query,node_matcher_body,node_filters toneMint
+class node_patcher_builder,node_patcher_names,node_bindings,node_force_reset,node_connection_remover toneRose
+class node_vcr_connection,node_vcr_response,node_fake_socket,node_httpx_stub,node_aiohttp_stub,node_urllib3_stub,node_requests_stub toneIndigo
+class node_request,node_serialize,node_yaml_serializer,node_filesystem toneTeal
