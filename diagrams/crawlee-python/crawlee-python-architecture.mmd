@@ -1,0 +1,145 @@
+flowchart TD
+
+subgraph group_crawler_core["Crawl Loop"]
+  node_basic_crawler["BasicCrawler<br/>[_basic_crawler.py]"]
+  node_crawler_run["run&#40;&#41;<br/>[_basic_crawler.py]"]
+  node_run_crawler["_run_crawler&#40;&#41;<br/>[_basic_crawler.py]"]
+  node_run_task["__run_task_function&#40;&#41;<br/>[_basic_crawler.py]"]
+  node_request_handler["_run_request_handler&#40;&#41;<br/>[_basic_crawler.py]"]
+  node_enqueue_links["enqueue_links&#40;&#41;<br/>[_basic_crawler.py]"]
+  node_error_handler["_handle_request_error&#40;&#41;<br/>[_basic_crawler.py]"]
+  node_robots_guard["robots.txt gate<br/>[_basic_crawler.py]"]
+end
+
+subgraph group_dispatch["Context and Routing"]
+  node_crawling_context["BasicCrawlingContext<br/>[_types.py]"]
+  node_router["Router<br/>[router.py]"]
+  node_router_call["Router.__call__&#40;&#41;<br/>[router.py]"]
+end
+
+subgraph group_http["HTTP and HTML"]
+  node_abstract_http["AbstractHttpCrawler"]
+  node_make_http_request["_make_http_request&#40;&#41;"]
+  node_parse_response["_parse_http_response&#40;&#41;"]
+  node_extract_links["extract_links&#40;&#41;"]
+  node_bs4_crawler["BeautifulSoupCrawler"]
+  node_bs4_parser["BeautifulSoupParser"]
+end
+
+subgraph group_storage["Queues and Stores"]
+  node_request_queue["RequestQueue<br/>[_request_queue.py]"]
+  node_queue_add["RequestQueue.add_requests&#40;&#41;<br/>[_request_queue.py]"]
+  node_dataset["Dataset<br/>[_dataset.py]"]
+  node_key_value_store["KeyValueStore"]
+  node_storage_client["StorageClient<br/>[_storage_client.py]"]
+  node_memory_client["MemoryStorageClient<br/>[_storage_client.py]"]
+  node_fs_client["FileSystemStorageClient<br/>[_storage_client.py]"]
+end
+
+subgraph group_control["Scaling and Sessions"]
+  node_autoscaled_pool["AutoscaledPool<br/>[autoscaled_pool.py]"]
+  node_autoscale["_autoscale&#40;&#41;<br/>[autoscaled_pool.py]"]
+  node_snapshotter["Snapshotter<br/>[snapshotter.py]"]
+  node_system_status["SystemStatus<br/>[system_status.py]"]
+  node_session_pool["SessionPool<br/>[_session_pool.py]"]
+  node_session["Session<br/>[_session.py]"]
+end
+
+subgraph group_stats["Statistics"]
+  node_statistics["Statistics<br/>[_statistics.py]"]
+  node_error_tracker["ErrorTracker<br/>[_error_tracker.py]"]
+end
+
+subgraph group_config["Configuration"]
+  node_configuration["Configuration<br/>[configuration.py]"]
+end
+
+node_bs4_crawler -->|"subclass"| node_abstract_http
+node_abstract_http -->|"subclass"| node_basic_crawler
+node_bs4_crawler -->|"constructs parser"| node_bs4_parser
+node_bs4_crawler -->|"appends soup stage"| node_parse_response
+node_abstract_http -->|"registers fetch stage"| node_make_http_request
+node_abstract_http -->|"registers parse stage"| node_parse_response
+node_basic_crawler -->|"run&#40;&#41; entered"| node_crawler_run
+node_crawler_run -->|"spawns task"| node_run_crawler
+node_run_crawler -->|"awaits pool"| node_autoscaled_pool
+node_autoscaled_pool -->|"one task per slot"| node_run_task
+node_run_task -->|"fetch and reclaim"| node_request_queue
+node_run_task -->|"policy check"| node_robots_guard
+node_run_task -->|"lease session"| node_session_pool
+node_session_pool -->|"creates or reuses"| node_session
+node_run_task -->|"builds context"| node_crawling_context
+node_run_task -->|"first stage"| node_make_http_request
+node_make_http_request -->|"yields response"| node_parse_response
+node_parse_response -->|"delegates to parser"| node_bs4_parser
+node_parse_response -->|"attaches link finder"| node_extract_links
+node_extract_links -->|"feeds new URLs"| node_queue_add
+node_queue_add -->|"batched insert"| node_request_queue
+node_run_task -->|"executes handler"| node_request_handler
+node_request_handler -->|"resolves"| node_router
+node_router -->|"invoked as callable"| node_router_call
+node_router_call -->|"reads label"| node_crawling_context
+node_run_task -->|"exposed on context"| node_enqueue_links
+node_run_task -->|"on exception"| node_error_handler
+node_error_handler -->|"records retry"| node_error_tracker
+node_run_task -->|"start and finish"| node_statistics
+node_run_task -->|"push_data"| node_dataset
+node_run_task -->|"state snapshot"| node_key_value_store
+node_statistics -->|"persists counters"| node_key_value_store
+node_request_queue -->|"delegates"| node_storage_client
+node_dataset -->|"delegates"| node_storage_client
+node_key_value_store -->|"delegates"| node_storage_client
+node_storage_client -->|"in memory backend"| node_memory_client
+node_storage_client -->|"disk backend"| node_fs_client
+node_autoscaled_pool -->|"every 10 seconds"| node_autoscale
+node_autoscale -->|"historical load"| node_system_status
+node_system_status -->|"reads samples"| node_snapshotter
+node_snapshotter -->|"thresholds"| node_configuration
+
+click node_basic_crawler "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_basic/_basic_crawler.py"
+click node_crawler_run "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_basic/_basic_crawler.py"
+click node_run_crawler "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_basic/_basic_crawler.py"
+click node_run_task "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_basic/_basic_crawler.py"
+click node_request_handler "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_basic/_basic_crawler.py"
+click node_enqueue_links "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_basic/_basic_crawler.py"
+click node_error_handler "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_basic/_basic_crawler.py"
+click node_robots_guard "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_basic/_basic_crawler.py"
+click node_crawling_context "https://github.com/apify/crawlee-python/blob/master/src/crawlee/_types.py"
+click node_router "https://github.com/apify/crawlee-python/blob/master/src/crawlee/router.py"
+click node_router_call "https://github.com/apify/crawlee-python/blob/master/src/crawlee/router.py"
+click node_abstract_http "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_abstract_http/_abstract_http_crawler.py"
+click node_make_http_request "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_abstract_http/_abstract_http_crawler.py"
+click node_parse_response "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_abstract_http/_abstract_http_crawler.py"
+click node_extract_links "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_abstract_http/_abstract_http_crawler.py"
+click node_bs4_crawler "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_beautifulsoup/_beautifulsoup_crawler.py"
+click node_bs4_parser "https://github.com/apify/crawlee-python/blob/master/src/crawlee/crawlers/_beautifulsoup/_beautifulsoup_parser.py"
+click node_request_queue "https://github.com/apify/crawlee-python/blob/master/src/crawlee/storages/_request_queue.py"
+click node_queue_add "https://github.com/apify/crawlee-python/blob/master/src/crawlee/storages/_request_queue.py"
+click node_dataset "https://github.com/apify/crawlee-python/blob/master/src/crawlee/storages/_dataset.py"
+click node_key_value_store "https://github.com/apify/crawlee-python/blob/master/src/crawlee/storages/_key_value_store.py"
+click node_storage_client "https://github.com/apify/crawlee-python/blob/master/src/crawlee/storage_clients/_base/_storage_client.py"
+click node_memory_client "https://github.com/apify/crawlee-python/blob/master/src/crawlee/storage_clients/_memory/_storage_client.py"
+click node_fs_client "https://github.com/apify/crawlee-python/blob/master/src/crawlee/storage_clients/_file_system/_storage_client.py"
+click node_autoscaled_pool "https://github.com/apify/crawlee-python/blob/master/src/crawlee/_autoscaling/autoscaled_pool.py"
+click node_autoscale "https://github.com/apify/crawlee-python/blob/master/src/crawlee/_autoscaling/autoscaled_pool.py"
+click node_snapshotter "https://github.com/apify/crawlee-python/blob/master/src/crawlee/_autoscaling/snapshotter.py"
+click node_system_status "https://github.com/apify/crawlee-python/blob/master/src/crawlee/_autoscaling/system_status.py"
+click node_session_pool "https://github.com/apify/crawlee-python/blob/master/src/crawlee/sessions/_session_pool.py"
+click node_session "https://github.com/apify/crawlee-python/blob/master/src/crawlee/sessions/_session.py"
+click node_statistics "https://github.com/apify/crawlee-python/blob/master/src/crawlee/statistics/_statistics.py"
+click node_error_tracker "https://github.com/apify/crawlee-python/blob/master/src/crawlee/statistics/_error_tracker.py"
+click node_configuration "https://github.com/apify/crawlee-python/blob/master/src/crawlee/configuration.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_basic_crawler,node_crawler_run,node_run_crawler,node_run_task,node_request_handler,node_enqueue_links,node_error_handler,node_robots_guard,node_configuration toneBlue
+class node_crawling_context,node_router,node_router_call toneAmber
+class node_abstract_http,node_make_http_request,node_parse_response,node_extract_links,node_bs4_crawler,node_bs4_parser toneMint
+class node_request_queue,node_queue_add,node_dataset,node_key_value_store,node_storage_client,node_memory_client,node_fs_client toneRose
+class node_autoscaled_pool,node_autoscale,node_snapshotter,node_system_status,node_session_pool,node_session toneIndigo
+class node_statistics,node_error_tracker toneTeal
