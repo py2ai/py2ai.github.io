@@ -1,0 +1,145 @@
+flowchart TD
+
+subgraph group_entry["Entry Points"]
+  node_cli_main["main&#40;&#41;<br/>[cli.py]"]
+  node_cli_process["process_args&#40;&#41;<br/>[cli.py]"]
+  node_api_server["create_app&#40;&#41;<br/>[api.py]"]
+end
+
+subgraph group_acquire["Download Layer"]
+  node_fetch_url["fetch_url&#40;&#41;<br/>[downloads.py]"]
+  node_buffered_downloads["buffered_downloads&#40;&#41;<br/>[downloads.py]"]
+  node_ssrf_vet["_vet_peer&#40;&#41;<br/>[downloads.py]"]
+  node_crawl_init["init_crawl&#40;&#41;<br/>[spider.py]"]
+end
+
+subgraph group_prepare["Tree Preparation"]
+  node_load_html["load_html&#40;&#41;<br/>[utils.py]"]
+  node_tree_cleaning["tree_cleaning&#40;&#41;<br/>[htmlprocessing.py]"]
+  node_prune_nodes["prune_unwanted_nodes&#40;&#41;<br/>[htmlprocessing.py]"]
+  node_link_density["link_density_test&#40;&#41;<br/>[htmlprocessing.py]"]
+  node_convert_tags["convert_tags&#40;&#41;<br/>[htmlprocessing.py]"]
+end
+
+subgraph group_extract["Rule Extraction"]
+  node_extract_content["extract_content&#40;&#41;<br/>[main_extractor.py]"]
+  node_own_extract["_extract&#40;&#41;<br/>[main_extractor.py]"]
+  node_handle_paragraphs["handle_paragraphs&#40;&#41;<br/>[main_extractor.py]"]
+  node_handle_tables["handle_table&#40;&#41;<br/>[main_extractor.py]"]
+  node_recover_wild["recover_wild_text&#40;&#41;<br/>[main_extractor.py]"]
+  node_extract_comments["extract_comments&#40;&#41;<br/>[main_extractor.py]"]
+end
+
+subgraph group_fallback["Fallback Extractors"]
+  node_try_readability["try_readability&#40;&#41;<br/>[external.py]"]
+  node_try_justext["try_justext&#40;&#41;<br/>[external.py]"]
+  node_compare_extraction["compare_extraction&#40;&#41;<br/>[external.py]"]
+  node_justext_rescue["justext_rescue&#40;&#41;<br/>[external.py]"]
+  node_baseline["baseline&#40;&#41;<br/>[baseline.py]"]
+end
+
+subgraph group_enrich["Metadata &amp; Dedup"]
+  node_extract_metadata["extract_metadata&#40;&#41;<br/>[metadata.py]"]
+  node_extract_json["extract_json&#40;&#41;<br/>[json_metadata.py]"]
+  node_simhash["Simhash<br/>[deduplication.py]"]
+  node_duplicate_test["duplicate_test&#40;&#41;<br/>[deduplication.py]"]
+  node_lru_cache["LRUCache<br/>[deduplication.py]"]
+  node_ext_settings["Extractor<br/>[settings.py]"]
+end
+
+subgraph group_emit["Output Formats"]
+  node_determine_string["determine_returnstring&#40;&#41;<br/>[core.py]"]
+  node_build_json["build_json_output&#40;&#41;<br/>[xml.py]"]
+  node_build_xml["build_xml_output&#40;&#41;<br/>[xml.py]"]
+  node_ctrl_xml["control_xml_output&#40;&#41;<br/>[xml.py]"]
+  node_xmltotxt["xmltotxt&#40;&#41;<br/>[xml.py]"]
+end
+
+node_cli_main -->|"parses argv"| node_cli_process
+node_cli_process -->|"single URL"| node_fetch_url
+node_cli_process -->|"local files"| node_load_html
+node_api_server -->|"request body"| node_load_html
+node_crawl_init -->|"queued URLs"| node_buffered_downloads
+node_crawl_init -->|"seeds first page"| node_fetch_url
+node_buffered_downloads -->|"worker threads"| node_fetch_url
+node_fetch_url -->|"validates socket peer"| node_ssrf_vet
+node_load_html -->|"parsed tree"| node_tree_cleaning
+node_tree_cleaning -->|"removes junk"| node_prune_nodes
+node_prune_nodes -->|"menu filtering"| node_link_density
+node_tree_cleaning -->|"normalizes elements"| node_convert_tags
+node_convert_tags -->|"comment candidates"| node_extract_comments
+node_extract_comments -->|"pruned body tree"| node_extract_content
+node_convert_tags -->|"clean body tree"| node_extract_content
+node_extract_content -->|"rule pass"| node_own_extract
+node_own_extract -->|"per element"| node_handle_paragraphs
+node_own_extract -->|"table elements"| node_handle_tables
+node_own_extract -->|"short result"| node_recover_wild
+node_extract_content -->|"unless fast mode"| node_compare_extraction
+node_compare_extraction -->|"runs on raw tree"| node_try_readability
+node_compare_extraction -->|"runs on cleaned tree"| node_try_justext
+node_compare_extraction -->|"escalation stage"| node_justext_rescue
+node_compare_extraction -->|"rescue comparison"| node_baseline
+node_extract_content -->|"enriches document"| node_extract_metadata
+node_extract_metadata -->|"JSON-LD pass"| node_extract_json
+node_extract_content -->|"repeat guard"| node_duplicate_test
+node_duplicate_test -->|"counting store"| node_lru_cache
+node_duplicate_test -->|"near-duplicate check"| node_simhash
+node_ext_settings -->|"precision switches"| node_tree_cleaning
+node_ext_settings -->|"focus and sizes"| node_extract_content
+node_ext_settings -->|"fast flag"| node_compare_extraction
+node_extract_content -->|"body and text"| node_determine_string
+node_determine_string -->|"json format"| node_build_json
+node_determine_string -->|"xml format"| node_build_xml
+node_determine_string -->|"xmltei format"| node_ctrl_xml
+node_determine_string -->|"txt and markdown"| node_xmltotxt
+node_ctrl_xml -->|"reuses builder"| node_build_xml
+node_build_xml -->|"text projection"| node_xmltotxt
+
+click node_cli_main "https://github.com/adbar/trafilatura/blob/master/trafilatura/cli.py"
+click node_cli_process "https://github.com/adbar/trafilatura/blob/master/trafilatura/cli.py"
+click node_api_server "https://github.com/adbar/trafilatura/blob/master/trafilatura/api.py"
+click node_fetch_url "https://github.com/adbar/trafilatura/blob/master/trafilatura/downloads.py"
+click node_buffered_downloads "https://github.com/adbar/trafilatura/blob/master/trafilatura/downloads.py"
+click node_ssrf_vet "https://github.com/adbar/trafilatura/blob/master/trafilatura/downloads.py"
+click node_crawl_init "https://github.com/adbar/trafilatura/blob/master/trafilatura/spider.py"
+click node_load_html "https://github.com/adbar/trafilatura/blob/master/trafilatura/utils.py"
+click node_tree_cleaning "https://github.com/adbar/trafilatura/blob/master/trafilatura/htmlprocessing.py"
+click node_prune_nodes "https://github.com/adbar/trafilatura/blob/master/trafilatura/htmlprocessing.py"
+click node_link_density "https://github.com/adbar/trafilatura/blob/master/trafilatura/htmlprocessing.py"
+click node_convert_tags "https://github.com/adbar/trafilatura/blob/master/trafilatura/htmlprocessing.py"
+click node_extract_content "https://github.com/adbar/trafilatura/blob/master/trafilatura/main_extractor.py"
+click node_own_extract "https://github.com/adbar/trafilatura/blob/master/trafilatura/main_extractor.py"
+click node_handle_paragraphs "https://github.com/adbar/trafilatura/blob/master/trafilatura/main_extractor.py"
+click node_handle_tables "https://github.com/adbar/trafilatura/blob/master/trafilatura/main_extractor.py"
+click node_recover_wild "https://github.com/adbar/trafilatura/blob/master/trafilatura/main_extractor.py"
+click node_extract_comments "https://github.com/adbar/trafilatura/blob/master/trafilatura/main_extractor.py"
+click node_try_readability "https://github.com/adbar/trafilatura/blob/master/trafilatura/external.py"
+click node_try_justext "https://github.com/adbar/trafilatura/blob/master/trafilatura/external.py"
+click node_compare_extraction "https://github.com/adbar/trafilatura/blob/master/trafilatura/external.py"
+click node_justext_rescue "https://github.com/adbar/trafilatura/blob/master/trafilatura/external.py"
+click node_baseline "https://github.com/adbar/trafilatura/blob/master/trafilatura/baseline.py"
+click node_extract_metadata "https://github.com/adbar/trafilatura/blob/master/trafilatura/metadata.py"
+click node_extract_json "https://github.com/adbar/trafilatura/blob/master/trafilatura/json_metadata.py"
+click node_simhash "https://github.com/adbar/trafilatura/blob/master/trafilatura/deduplication.py"
+click node_duplicate_test "https://github.com/adbar/trafilatura/blob/master/trafilatura/deduplication.py"
+click node_lru_cache "https://github.com/adbar/trafilatura/blob/master/trafilatura/deduplication.py"
+click node_ext_settings "https://github.com/adbar/trafilatura/blob/master/trafilatura/settings.py"
+click node_determine_string "https://github.com/adbar/trafilatura/blob/master/trafilatura/core.py"
+click node_build_json "https://github.com/adbar/trafilatura/blob/master/trafilatura/xml.py"
+click node_build_xml "https://github.com/adbar/trafilatura/blob/master/trafilatura/xml.py"
+click node_ctrl_xml "https://github.com/adbar/trafilatura/blob/master/trafilatura/xml.py"
+click node_xmltotxt "https://github.com/adbar/trafilatura/blob/master/trafilatura/xml.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cli_main,node_cli_process,node_api_server,node_determine_string,node_build_json,node_build_xml,node_ctrl_xml,node_xmltotxt toneBlue
+class node_fetch_url,node_buffered_downloads,node_ssrf_vet,node_crawl_init toneAmber
+class node_load_html,node_tree_cleaning,node_prune_nodes,node_link_density,node_convert_tags toneMint
+class node_extract_content,node_own_extract,node_handle_paragraphs,node_handle_tables,node_recover_wild,node_extract_comments toneRose
+class node_try_readability,node_try_justext,node_compare_extraction,node_justext_rescue,node_baseline toneIndigo
+class node_extract_metadata,node_extract_json,node_simhash,node_duplicate_test,node_lru_cache,node_ext_settings toneTeal
