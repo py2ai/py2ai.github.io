@@ -1,0 +1,134 @@
+flowchart TD
+
+subgraph group_api["Options and the one entry point"]
+  node_header["ZopfliOptions<br/>[zopfli.h]"]
+  node_options["ZopfliInitOptions<br/>[util.c]"]
+  node_compress["ZopfliCompress<br/>[zopfli_lib.c]"]
+end
+
+subgraph group_containers["Framing, block choice, bit output"]
+  node_gzip_writer["ZopfliGzipCompress<br/>[gzip_container.c]"]
+  node_gzip_crc["CRC<br/>[gzip_container.c]"]
+  node_zlib_writer["ZopfliZlibCompress<br/>[zlib_container.c]"]
+  node_adler["adler32<br/>[zlib_container.c]"]
+  node_deflate_core["ZopfliDeflate<br/>[deflate.c]"]
+  node_deflate_part["ZopfliDeflatePart<br/>[deflate.c]"]
+  node_block_auto["AddLZ77BlockAutoType<br/>[deflate.c]"]
+end
+
+subgraph group_blocks["Recursive split point search"]
+  node_block_split["ZopfliBlockSplit<br/>[blocksplitter.c]"]
+  node_split_lz77["ZopfliBlockSplitLZ77<br/>[blocksplitter.c]"]
+  node_find_min["FindMinimum<br/>[blocksplitter.c]"]
+  node_find_largest["FindLargestSplittableBlock<br/>[blocksplitter.c]"]
+end
+
+subgraph group_parse["Shortest path over LZ77 symbols"]
+  node_lz77_optimal["ZopfliLZ77Optimal<br/>[squeeze.c]"]
+  node_best_lengths["GetBestLengths<br/>[squeeze.c]"]
+  node_trace_backwards["TraceBackwards<br/>[squeeze.c]"]
+  node_follow_path["FollowPath<br/>[squeeze.c]"]
+  node_greedy["ZopfliLZ77Greedy<br/>[lz77.c]"]
+  node_find_match["ZopfliFindLongestMatch<br/>[lz77.c]"]
+  node_get_match["GetMatch<br/>[lz77.c]"]
+  node_hash_update["ZopfliUpdateHash<br/>[hash.c]"]
+  node_cache["ZopfliInitCache<br/>[cache.c]"]
+end
+
+subgraph group_huff["Entropy estimate and code lengths"]
+  node_entropy["ZopfliCalculateEntropy<br/>[tree.c]"]
+  node_bit_lengths["ZopfliCalculateBitLengths<br/>[tree.c]"]
+  node_katajainen["ZopfliLengthLimitedCodeLengths<br/>[katajainen.c]"]
+  node_boundary_pm["BoundaryPM<br/>[katajainen.c]"]
+end
+
+subgraph group_cli["Options and output naming"]
+  node_bin["main<br/>[zopfli_bin.c]"]
+end
+
+subgraph group_rust_port["Same algorithm, C ABI shim"]
+  node_rust_ffi["Rust_ZopfliCompress<br/>[ffi.rs]"]
+  node_rust_shim["zopfli_shim<br/>[zopfli_shim.c]"]
+end
+
+node_options -->|"writes fields"| node_header
+node_compress -->|"FORMAT_GZIP"| node_gzip_writer
+node_compress -->|"FORMAT_ZLIB"| node_zlib_writer
+node_compress -->|"FORMAT_DEFLATE"| node_deflate_core
+node_gzip_writer -->|"checksum first"| node_gzip_crc
+node_gzip_writer -->|"payload"| node_deflate_core
+node_zlib_writer -->|"checksum"| node_adler
+node_zlib_writer -->|"payload"| node_deflate_core
+node_deflate_core -->|"master blocks"| node_deflate_part
+node_deflate_part -->|"first attempt"| node_block_split
+node_deflate_part -->|"each block"| node_lz77_optimal
+node_deflate_part -->|"second attempt"| node_split_lz77
+node_deflate_part -->|"emit"| node_block_auto
+node_block_split -->|"rough parse"| node_greedy
+node_block_split -->|"positions"| node_split_lz77
+node_split_lz77 -->|"best cut"| node_find_min
+node_split_lz77 -->|"next block"| node_find_largest
+node_find_min -->|"prices splits"| node_block_auto
+node_lz77_optimal -->|"initial stats"| node_greedy
+node_lz77_optimal -->|"per round"| node_best_lengths
+node_best_lengths -->|"matches"| node_find_match
+node_best_lengths -->|"window"| node_hash_update
+node_lz77_optimal -->|"path"| node_trace_backwards
+node_trace_backwards -->|"lengths"| node_follow_path
+node_follow_path -->|"distance"| node_find_match
+node_find_match -->|"compare"| node_get_match
+node_find_match -->|"hit or store"| node_cache
+node_find_match -->|"chain"| node_hash_update
+node_block_auto -->|"cost model"| node_entropy
+node_block_auto -->|"tree size"| node_bit_lengths
+node_bit_lengths -->|"delegates"| node_katajainen
+node_katajainen -->|"recurses"| node_boundary_pm
+node_bin -->|"per file"| node_compress
+node_rust_shim -->|"forwards"| node_rust_ffi
+node_rust_ffi -->|"port of"| node_lz77_optimal
+node_rust_ffi -->|"port of"| node_block_auto
+
+click node_header "https://github.com/google/zopfli/blob/master/src/zopfli/zopfli.h"
+click node_options "https://github.com/google/zopfli/blob/master/src/zopfli/util.c"
+click node_compress "https://github.com/google/zopfli/blob/master/src/zopfli/zopfli_lib.c"
+click node_gzip_writer "https://github.com/google/zopfli/blob/master/src/zopfli/gzip_container.c"
+click node_gzip_crc "https://github.com/google/zopfli/blob/master/src/zopfli/gzip_container.c"
+click node_zlib_writer "https://github.com/google/zopfli/blob/master/src/zopfli/zlib_container.c"
+click node_adler "https://github.com/google/zopfli/blob/master/src/zopfli/zlib_container.c"
+click node_deflate_core "https://github.com/google/zopfli/blob/master/src/zopfli/deflate.c"
+click node_deflate_part "https://github.com/google/zopfli/blob/master/src/zopfli/deflate.c"
+click node_block_auto "https://github.com/google/zopfli/blob/master/src/zopfli/deflate.c"
+click node_block_split "https://github.com/google/zopfli/blob/master/src/zopfli/blocksplitter.c"
+click node_split_lz77 "https://github.com/google/zopfli/blob/master/src/zopfli/blocksplitter.c"
+click node_find_min "https://github.com/google/zopfli/blob/master/src/zopfli/blocksplitter.c"
+click node_find_largest "https://github.com/google/zopfli/blob/master/src/zopfli/blocksplitter.c"
+click node_lz77_optimal "https://github.com/google/zopfli/blob/master/src/zopfli/squeeze.c"
+click node_best_lengths "https://github.com/google/zopfli/blob/master/src/zopfli/squeeze.c"
+click node_trace_backwards "https://github.com/google/zopfli/blob/master/src/zopfli/squeeze.c"
+click node_follow_path "https://github.com/google/zopfli/blob/master/src/zopfli/squeeze.c"
+click node_greedy "https://github.com/google/zopfli/blob/master/src/zopfli/lz77.c"
+click node_find_match "https://github.com/google/zopfli/blob/master/src/zopfli/lz77.c"
+click node_get_match "https://github.com/google/zopfli/blob/master/src/zopfli/lz77.c"
+click node_hash_update "https://github.com/google/zopfli/blob/master/src/zopfli/hash.c"
+click node_cache "https://github.com/google/zopfli/blob/master/src/zopfli/cache.c"
+click node_entropy "https://github.com/google/zopfli/blob/master/src/zopfli/tree.c"
+click node_bit_lengths "https://github.com/google/zopfli/blob/master/src/zopfli/tree.c"
+click node_katajainen "https://github.com/google/zopfli/blob/master/src/zopfli/katajainen.c"
+click node_boundary_pm "https://github.com/google/zopfli/blob/master/src/zopfli/katajainen.c"
+click node_bin "https://github.com/google/zopfli/blob/master/src/zopfli/zopfli_bin.c"
+click node_rust_ffi "https://github.com/google/zopfli/blob/master/rust/src/ffi.rs"
+click node_rust_shim "https://github.com/google/zopfli/blob/master/rust/zopfli_shim.c"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_header,node_options,node_compress,node_rust_ffi,node_rust_shim toneBlue
+class node_gzip_writer,node_gzip_crc,node_zlib_writer,node_adler,node_deflate_core,node_deflate_part,node_block_auto toneAmber
+class node_block_split,node_split_lz77,node_find_min,node_find_largest toneMint
+class node_lz77_optimal,node_best_lengths,node_trace_backwards,node_follow_path,node_greedy,node_find_match,node_get_match,node_hash_update,node_cache toneRose
+class node_entropy,node_bit_lengths,node_katajainen,node_boundary_pm toneIndigo
+class node_bin toneTeal

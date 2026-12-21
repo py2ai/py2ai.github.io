@@ -1,0 +1,140 @@
+{
+  "owner": "google",
+  "repo": "zopfli",
+  "branch": "master",
+  "groups": [
+    { "id": "api", "name": "Public C API", "label": "Options struct and entry points" },
+    { "id": "containers", "name": "Stream containers", "label": "gzip, zlib and raw deflate framing" },
+    { "id": "blocks", "name": "Block splitting", "label": "Where to cut the data into blocks" },
+    { "id": "parse", "name": "Optimal parse", "label": "Iterative LZ77 search with cost models" },
+    { "id": "huff", "name": "Huffman coding", "label": "Length limited code construction" },
+    { "id": "cli", "name": "Command line tool", "label": "Argument parsing and file output" },
+    { "id": "rust_port", "name": "Rust rewrite", "label": "Pure Rust core behind a C ABI" }
+  ],
+  "nodes": [
+    {
+      "id": "options",
+      "label": "ZopfliInitOptions",
+      "file": "util.c",
+      "path": "src/zopfli/util.c",
+      "group": "api",
+      "groupId": "api",
+      "desc": "Fills the ZopfliOptions struct: 15 iterations, block splitting on, at most 15 blocks"
+    },
+    {
+      "id": "compress",
+      "label": "ZopfliCompress",
+      "file": "zopfli_lib.c",
+      "path": "src/zopfli/zopfli_lib.c",
+      "group": "api",
+      "groupId": "api",
+      "desc": "Single entry point that dispatches on ZopfliFormat to the three container writers"
+    },
+    {
+      "id": "gzip_writer",
+      "label": "ZopfliGzipCompress",
+      "file": "gzip_container.c",
+      "path": "src/zopfli/gzip_container.c",
+      "group": "containers",
+      "groupId": "containers",
+      "desc": "RFC 1952 header with XFL 2, CRC32 table tail and ISIZE trailer"
+    },
+    {
+      "id": "zlib_writer",
+      "label": "ZopfliZlibCompress",
+      "file": "zlib_container.c",
+      "path": "src/zopfli/zlib_container.c",
+      "group": "containers",
+      "groupId": "containers",
+      "desc": "CMF 120 plus FCHECK padding to a multiple of 31, adler32 trailer"
+    },
+    {
+      "id": "deflate",
+      "label": "ZopfliDeflatePart",
+      "file": "deflate.c",
+      "path": "src/zopfli/deflate.c",
+      "group": "containers",
+      "groupId": "containers",
+      "desc": "Splits the input, parses every block, then emits each block with the cheapest type"
+    },
+    {
+      "id": "block_split",
+      "label": "ZopfliBlockSplit",
+      "file": "blocksplitter.c",
+      "path": "src/zopfli/blocksplitter.c",
+      "group": "blocks",
+      "groupId": "blocks",
+      "desc": "Greedy pass first, then a search for the split point that minimises left plus right cost"
+    },
+    {
+      "id": "squeeze",
+      "label": "ZopfliLZ77Optimal",
+      "file": "squeeze.c",
+      "path": "src/zopfli/squeeze.c",
+      "group": "parse",
+      "groupId": "parse",
+      "desc": "Repeats shortest path parsing, feeding each run the symbol statistics of the last"
+    },
+    {
+      "id": "lz77",
+      "label": "ZopfliFindLongestMatch",
+      "file": "lz77.c",
+      "path": "src/zopfli/lz77.c",
+      "group": "parse",
+      "groupId": "parse",
+      "desc": "Walks the hash chain, compares eight bytes at a time, keeps sublen for every length"
+    },
+    {
+      "id": "hash",
+      "label": "ZopfliUpdateHash",
+      "file": "hash.c",
+      "path": "src/zopfli/hash.c",
+      "group": "parse",
+      "groupId": "parse",
+      "desc": "Rolling 15 bit hash of three bytes, head table of 65536 and a 32768 entry prev ring"
+    },
+    {
+      "id": "katajainen",
+      "label": "ZopfliLengthLimitedCodeLengths",
+      "file": "katajainen.c",
+      "path": "src/zopfli/katajainen.c",
+      "group": "huff",
+      "groupId": "huff",
+      "desc": "Bounded package merge giving optimal code lengths within the 15 bit deflate limit"
+    },
+    {
+      "id": "bin",
+      "label": "main",
+      "file": "zopfli_bin.c",
+      "path": "src/zopfli/zopfli_bin.c",
+      "group": "cli",
+      "groupId": "cli",
+      "desc": "Reads FILE arguments, accepts --i# / --gzip / --zlib / --deflate / -c / -v"
+    },
+    {
+      "id": "rust_ffi",
+      "label": "Rust_ZopfliCompress",
+      "file": "ffi.rs",
+      "path": "rust/src/ffi.rs",
+      "group": "rust_port",
+      "groupId": "rust_port",
+      "desc": "Exported C symbol from the pure Rust crate, no_mangle and repr C structs"
+    }
+  ],
+  "edges": [
+    { "from": "bin", "to": "compress", "label": "one call per file" },
+    { "from": "options", "to": "compress", "label": "fills options" },
+    { "from": "compress", "to": "gzip_writer", "label": "FORMAT_GZIP" },
+    { "from": "compress", "to": "zlib_writer", "label": "FORMAT_ZLIB" },
+    { "from": "compress", "to": "deflate", "label": "FORMAT_DEFLATE" },
+    { "from": "gzip_writer", "to": "deflate", "label": "wraps stream" },
+    { "from": "zlib_writer", "to": "deflate", "label": "wraps stream" },
+    { "from": "deflate", "to": "block_split", "label": "if blocksplitting" },
+    { "from": "deflate", "to": "squeeze", "label": "per block" },
+    { "from": "block_split", "to": "lz77", "label": "greedy pass" },
+    { "from": "squeeze", "to": "lz77", "label": "cost of every length" },
+    { "from": "lz77", "to": "hash", "label": "chain walk" },
+    { "from": "deflate", "to": "katajainen", "label": "code lengths" },
+    { "from": "rust_ffi", "to": "squeeze", "label": "ports the same loop" }
+  ]
+}
