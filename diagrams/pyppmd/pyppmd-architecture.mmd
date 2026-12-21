@@ -1,0 +1,146 @@
+flowchart TD
+
+subgraph group_api["Python API layer"]
+  node_py_compress["compress&#40;&#41;<br/>[__init__.py]"]
+  node_py_decompress["decompress&#40;&#41;<br/>[__init__.py]"]
+  node_py_compressor["PpmdCompressor<br/>[__init__.py]"]
+  node_py_decompressor["PpmdDecompressor<br/>[__init__.py]"]
+end
+
+subgraph group_cext["CPython extension types"]
+  node_ext_init["PyInit__ppmd<br/>[_ppmdmodule.c]"]
+  node_ext_spec["add_type_to_module<br/>[_ppmdmodule.c]"]
+  node_ext_enc7_new["Ppmd7Encoder_new<br/>[_ppmdmodule.c]"]
+  node_ext_dec7_new["Ppmd7Decoder_new<br/>[_ppmdmodule.c]"]
+  node_ext_enc8_new["Ppmd8Encoder_new<br/>[_ppmdmodule.c]"]
+  node_ext_dec8_new["Ppmd8Decoder_new<br/>[_ppmdmodule.c]"]
+end
+
+subgraph group_cffi["CFFI mirror"]
+  node_cffi_enc7["cffi Ppmd7Encoder<br/>[cffi_ppmd.py]"]
+  node_cffi_dec7["cffi Ppmd7Decoder<br/>[cffi_ppmd.py]"]
+  node_cffi_enc8["cffi Ppmd8Encoder<br/>[cffi_ppmd.py]"]
+  node_cffi_dec8["cffi Ppmd8Decoder<br/>[cffi_ppmd.py]"]
+  node_cffi_check8["_check_ppmd8_params<br/>[cffi_ppmd.py]"]
+  node_cffi_blocks["_BlocksOutputBuffer<br/>[cffi_ppmd.py]"]
+  node_ffi_cdef["ffi_build defs<br/>[ffi_build.py]"]
+  node_ffi_glue["ffi_build source<br/>[ffi_build.py]"]
+end
+
+subgraph group_buf["Stream buffers"]
+  node_buf_writer["BufferWriter<br/>[Buffer.h]"]
+  node_buf_reader7["Ppmd7Reader<br/>[Ppmd7Decoder.h]"]
+  node_buf_reader8["Ppmd8Reader<br/>[Ppmd8Decoder.h]"]
+  node_buf_block7["Ppmd7_DecodeBlock<br/>[Ppmd7Decoder.c]"]
+  node_buf_block8["Ppmd8_DecodeBlock<br/>[Ppmd8Decoder.c]"]
+end
+
+subgraph group_p7["PPMd var.H model"]
+  node_model7_alloc["Ppmd7_Alloc<br/>[Ppmd7.c]"]
+  node_model7_restart["RestartModel<br/>[Ppmd7.c]"]
+  node_model7_glue["GlueFreeBlocks<br/>[Ppmd7.c]"]
+  node_enc7_symbol["Ppmd7_EncodeSymbol<br/>[Ppmd7Enc.c]"]
+  node_dec7_symbol["Ppmd7_DecodeSymbol<br/>[Ppmd7Dec.c]"]
+end
+
+subgraph group_p8["PPMd var.I model"]
+  node_model8_restart["RestartModel var.I<br/>[Ppmd8.c]"]
+  node_model8_restore["RestoreModel<br/>[Ppmd8.c]"]
+  node_enc8_symbol["Ppmd8_EncodeSymbol<br/>[Ppmd8Enc.c]"]
+  node_dec8_symbol["Ppmd8_DecodeSymbol<br/>[Ppmd8Dec.c]"]
+end
+
+subgraph group_build["Build drivers"]
+  node_cmake_ext["generate_ext target<br/>[CMakeLists.txt]"]
+  node_cmake_pytest["pytest_runner<br/>[CMakeLists.txt]"]
+end
+
+node_py_compress -->|"variant H"| node_ext_enc7_new
+node_py_compress -->|"variant I"| node_ext_enc8_new
+node_py_decompress -->|"variant H"| node_ext_dec7_new
+node_py_decompress -->|"variant I"| node_ext_dec8_new
+node_py_compressor -->|"default variant"| node_ext_enc8_new
+node_py_decompressor -->|"default variant"| node_ext_dec8_new
+node_py_compressor -->|"import fallback"| node_cffi_enc7
+node_py_compressor -->|"import fallback"| node_cffi_enc8
+node_ext_init -->|"registers types"| node_ext_spec
+node_ext_init -->|"type spec"| node_ext_enc7_new
+node_ext_init -->|"type spec"| node_ext_dec8_new
+node_ext_enc7_new -->|"Ppmd7_Construct"| node_model7_alloc
+node_ext_enc7_new -->|"encode loop"| node_enc7_symbol
+node_ext_dec7_new -->|"decode calls"| node_buf_block7
+node_ext_enc8_new -->|"encode loop"| node_enc8_symbol
+node_ext_dec8_new -->|"decode calls"| node_buf_block8
+node_ext_dec7_new -->|"Ppmd7Reader_Set"| node_buf_reader7
+node_ext_dec8_new -->|"Ppmd8Reader_Set"| node_buf_reader8
+node_buf_block7 -->|"margin check"| node_buf_reader7
+node_buf_block8 -->|"margin check"| node_buf_reader8
+node_buf_block7 -->|"per symbol"| node_dec7_symbol
+node_buf_block8 -->|"per symbol"| node_dec8_symbol
+node_enc7_symbol -->|"arena pressure"| node_model7_glue
+node_dec7_symbol -->|"memory exhausted"| node_model7_restart
+node_enc8_symbol -->|"memory exhausted"| node_model8_restore
+node_dec8_symbol -->|"memory exhausted"| node_model8_restore
+node_model8_restore -->|"cut-off chain"| node_model8_restart
+node_cffi_enc7 -->|"ppmd7_compress"| node_ffi_glue
+node_cffi_enc8 -->|"ppmd8_compress"| node_ffi_glue
+node_cffi_dec7 -->|"status enums"| node_ffi_glue
+node_cffi_dec8 -->|"status enums"| node_ffi_glue
+node_ffi_glue -->|"declares structs"| node_ffi_cdef
+node_cffi_check8 -->|"validates params"| node_cffi_enc8
+node_cffi_check8 -->|"validates params"| node_cffi_dec8
+node_cffi_blocks -->|"writer_grow"| node_cffi_enc7
+node_cffi_blocks -->|"output growth"| node_cffi_dec7
+node_buf_writer -->|"byte sink"| node_enc7_symbol
+node_buf_writer -->|"byte sink"| node_enc8_symbol
+node_cmake_ext -->|"builds _ppmd"| node_ext_init
+node_cmake_pytest -->|"imports module"| node_ext_init
+
+click node_py_compress "https://github.com/miurahr/pyppmd/blob/main/src/pyppmd/__init__.py"
+click node_py_decompress "https://github.com/miurahr/pyppmd/blob/main/src/pyppmd/__init__.py"
+click node_py_compressor "https://github.com/miurahr/pyppmd/blob/main/src/pyppmd/__init__.py"
+click node_py_decompressor "https://github.com/miurahr/pyppmd/blob/main/src/pyppmd/__init__.py"
+click node_ext_init "https://github.com/miurahr/pyppmd/blob/main/src/ext/_ppmdmodule.c"
+click node_ext_spec "https://github.com/miurahr/pyppmd/blob/main/src/ext/_ppmdmodule.c"
+click node_ext_enc7_new "https://github.com/miurahr/pyppmd/blob/main/src/ext/_ppmdmodule.c"
+click node_ext_dec7_new "https://github.com/miurahr/pyppmd/blob/main/src/ext/_ppmdmodule.c"
+click node_ext_enc8_new "https://github.com/miurahr/pyppmd/blob/main/src/ext/_ppmdmodule.c"
+click node_ext_dec8_new "https://github.com/miurahr/pyppmd/blob/main/src/ext/_ppmdmodule.c"
+click node_cffi_enc7 "https://github.com/miurahr/pyppmd/blob/main/src/pyppmd/cffi/cffi_ppmd.py"
+click node_cffi_dec7 "https://github.com/miurahr/pyppmd/blob/main/src/pyppmd/cffi/cffi_ppmd.py"
+click node_cffi_enc8 "https://github.com/miurahr/pyppmd/blob/main/src/pyppmd/cffi/cffi_ppmd.py"
+click node_cffi_dec8 "https://github.com/miurahr/pyppmd/blob/main/src/pyppmd/cffi/cffi_ppmd.py"
+click node_cffi_check8 "https://github.com/miurahr/pyppmd/blob/main/src/pyppmd/cffi/cffi_ppmd.py"
+click node_cffi_blocks "https://github.com/miurahr/pyppmd/blob/main/src/pyppmd/cffi/cffi_ppmd.py"
+click node_ffi_cdef "https://github.com/miurahr/pyppmd/blob/main/src/ext/ffi_build.py"
+click node_ffi_glue "https://github.com/miurahr/pyppmd/blob/main/src/ext/ffi_build.py"
+click node_buf_writer "https://github.com/miurahr/pyppmd/blob/main/src/lib/buffer/Buffer.h"
+click node_buf_reader7 "https://github.com/miurahr/pyppmd/blob/main/src/lib/buffer/Ppmd7Decoder.h"
+click node_buf_reader8 "https://github.com/miurahr/pyppmd/blob/main/src/lib/buffer/Ppmd8Decoder.h"
+click node_buf_block7 "https://github.com/miurahr/pyppmd/blob/main/src/lib/buffer/Ppmd7Decoder.c"
+click node_buf_block8 "https://github.com/miurahr/pyppmd/blob/main/src/lib/buffer/Ppmd8Decoder.c"
+click node_model7_alloc "https://github.com/miurahr/pyppmd/blob/main/src/lib/ppmd/Ppmd7.c"
+click node_model7_restart "https://github.com/miurahr/pyppmd/blob/main/src/lib/ppmd/Ppmd7.c"
+click node_model7_glue "https://github.com/miurahr/pyppmd/blob/main/src/lib/ppmd/Ppmd7.c"
+click node_enc7_symbol "https://github.com/miurahr/pyppmd/blob/main/src/lib/ppmd/Ppmd7Enc.c"
+click node_dec7_symbol "https://github.com/miurahr/pyppmd/blob/main/src/lib/ppmd/Ppmd7Dec.c"
+click node_model8_restart "https://github.com/miurahr/pyppmd/blob/main/src/lib/ppmd/Ppmd8.c"
+click node_model8_restore "https://github.com/miurahr/pyppmd/blob/main/src/lib/ppmd/Ppmd8.c"
+click node_enc8_symbol "https://github.com/miurahr/pyppmd/blob/main/src/lib/ppmd/Ppmd8Enc.c"
+click node_dec8_symbol "https://github.com/miurahr/pyppmd/blob/main/src/lib/ppmd/Ppmd8Dec.c"
+click node_cmake_ext "https://github.com/miurahr/pyppmd/blob/main/CMakeLists.txt"
+click node_cmake_pytest "https://github.com/miurahr/pyppmd/blob/main/CMakeLists.txt"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_py_compress,node_py_decompress,node_py_compressor,node_py_decompressor,node_cmake_ext,node_cmake_pytest toneBlue
+class node_ext_init,node_ext_spec,node_ext_enc7_new,node_ext_dec7_new,node_ext_enc8_new,node_ext_dec8_new toneAmber
+class node_cffi_enc7,node_cffi_dec7,node_cffi_enc8,node_cffi_dec8,node_cffi_check8,node_cffi_blocks,node_ffi_cdef,node_ffi_glue toneMint
+class node_buf_writer,node_buf_reader7,node_buf_reader8,node_buf_block7,node_buf_block8 toneRose
+class node_model7_alloc,node_model7_restart,node_model7_glue,node_enc7_symbol,node_dec7_symbol toneIndigo
+class node_model8_restart,node_model8_restore,node_enc8_symbol,node_dec8_symbol toneTeal
