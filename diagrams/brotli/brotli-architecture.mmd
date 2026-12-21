@@ -1,0 +1,149 @@
+flowchart TD
+
+subgraph group_py_bind["Wrapper type and build wiring"]
+  node_py_brotli["brotli.py<br/>[brotli.py]"]
+  node_py_cext["_brotli.c<br/>[_brotli.c]"]
+  node_build_setup["setup.py<br/>[setup.py]"]
+end
+
+subgraph group_enc_core["Stream state, windows, commands"]
+  node_api_encode["brotli/encode.h<br/>[encode.h]"]
+  node_enc_encode["encode.c<br/>[encode.c]"]
+  node_enc_state["enc_state.h<br/>[enc_state.h]"]
+  node_enc_params["params.h<br/>[params.h]"]
+  node_enc_ring["ringbuffer.h<br/>[ringbuffer.h]"]
+  node_enc_command["command.h<br/>[command.h]"]
+end
+
+subgraph group_enc_match["Hashers, Zopfli, dictionaries"]
+  node_enc_quality["quality.h<br/>[quality.h]"]
+  node_enc_hash["hash.h<br/>[hash.h]"]
+  node_enc_hq["backward_references_hq.c"]
+  node_enc_bwr["backward_references.c"]
+  node_enc_encoder_dict["encoder_dict.c<br/>[encoder_dict.c]"]
+  node_enc_static_dict["static_dict.c<br/>[static_dict.c]"]
+end
+
+subgraph group_enc_entropy["Splitting, histograms, bits"]
+  node_enc_metablock["metablock.c<br/>[metablock.c]"]
+  node_enc_blocksplit["block_splitter.c<br/>[block_splitter.c]"]
+  node_enc_entropy["entropy_encode.c<br/>[entropy_encode.c]"]
+  node_enc_histogram["histogram.h<br/>[histogram.h]"]
+  node_enc_bitstream["brotli_bit_stream.c"]
+end
+
+subgraph group_fmt_tables["Words, transforms, contexts"]
+  node_com_constants["common/constants.h<br/>[constants.h]"]
+  node_com_dictionary["common/dictionary.c<br/>[dictionary.c]"]
+  node_com_transform["common/transform.c<br/>[transform.c]"]
+  node_com_context["common/context.c<br/>[context.c]"]
+  node_com_shared["common/shared_dictionary.c"]
+end
+
+subgraph group_dec_core["Reading, tables, command loop"]
+  node_api_decode["brotli/decode.h<br/>[decode.h]"]
+  node_dec_decode["dec/decode.c<br/>[decode.c]"]
+  node_dec_state["dec/state.c<br/>[state.c]"]
+  node_dec_huffman["dec/huffman.c<br/>[huffman.c]"]
+  node_dec_bitreader["dec/bit_reader.h<br/>[bit_reader.h]"]
+  node_dec_prefix["dec/prefix.h<br/>[prefix.h]"]
+end
+
+subgraph group_cli["File driver around the library"]
+  node_tool_cli["tools/brotli.c<br/>[brotli.c]"]
+end
+
+node_py_brotli -->|"wraps Compressor"| node_py_cext
+node_py_cext -->|"include encode.h"| node_api_encode
+node_py_cext -->|"include decode.h"| node_api_decode
+node_build_setup -->|"builds extension"| node_py_cext
+node_build_setup -->|"lists C sources"| node_enc_encode
+node_api_encode -->|"public parameters"| node_enc_encode
+node_enc_encode -->|"allocates state"| node_enc_state
+node_enc_encode -->|"fills params"| node_enc_params
+node_enc_encode -->|"appends input"| node_enc_ring
+node_enc_encode -->|"emits commands"| node_enc_command
+node_enc_encode -->|"quality rules"| node_enc_quality
+node_enc_encode -->|"hasher dispatch"| node_enc_hash
+node_enc_encode -->|"quality below 10"| node_enc_bwr
+node_enc_encode -->|"quality 10 and 11"| node_enc_hq
+node_enc_encode -->|"word search"| node_enc_static_dict
+node_enc_encode -->|"build block"| node_enc_metablock
+node_enc_encode -->|"write bits"| node_enc_bitstream
+node_enc_params -->|"embeds dictionary"| node_enc_encoder_dict
+node_enc_quality -->|"bucket sizing"| node_enc_hash
+node_enc_hash -->|"dictionary probe"| node_enc_static_dict
+node_enc_bwr -->|"InitCommand"| node_enc_command
+node_enc_hq -->|"shortest path"| node_enc_command
+node_enc_encoder_dict -->|"BrotliGetDictionary"| node_com_dictionary
+node_enc_encoder_dict -->|"cutoff transforms"| node_com_transform
+node_enc_static_dict -->|"word bytes"| node_com_dictionary
+node_enc_metablock -->|"split decisions"| node_enc_blocksplit
+node_enc_metablock -->|"gather counts"| node_enc_histogram
+node_enc_blocksplit -->|"cluster pairs"| node_enc_histogram
+node_enc_metablock -->|"build trees"| node_enc_entropy
+node_enc_bitstream -->|"tree depths"| node_enc_entropy
+node_enc_bitstream -->|"alphabet sizes"| node_com_constants
+node_enc_metablock -->|"distance symbols"| node_com_constants
+node_api_decode -->|"result codes"| node_dec_decode
+node_dec_decode -->|"state init"| node_dec_state
+node_dec_decode -->|"bit fetch"| node_dec_bitreader
+node_dec_decode -->|"code tables"| node_dec_huffman
+node_dec_decode -->|"command LUT"| node_dec_prefix
+node_dec_decode -->|"static words"| node_com_dictionary
+node_dec_decode -->|"literal contexts"| node_com_context
+node_dec_huffman -->|"alphabet limits"| node_com_constants
+node_dec_prefix -->|"command count"| node_com_constants
+node_dec_state -->|"embeds reader"| node_dec_bitreader
+node_enc_state -->|"embeds window"| node_enc_ring
+node_com_shared -->|"custom words"| node_com_dictionary
+node_tool_cli -->|"compress mode"| node_api_encode
+node_tool_cli -->|"decompress mode"| node_api_decode
+node_tool_cli -->|"dictionary flag"| node_com_shared
+
+click node_py_brotli "https://github.com/google/brotli/blob/master/python/brotli.py"
+click node_py_cext "https://github.com/google/brotli/blob/master/python/_brotli.c"
+click node_build_setup "https://github.com/google/brotli/blob/master/setup.py"
+click node_api_encode "https://github.com/google/brotli/blob/master/c/include/brotli/encode.h"
+click node_enc_encode "https://github.com/google/brotli/blob/master/c/enc/encode.c"
+click node_enc_state "https://github.com/google/brotli/blob/master/c/enc/enc_state.h"
+click node_enc_params "https://github.com/google/brotli/blob/master/c/enc/params.h"
+click node_enc_ring "https://github.com/google/brotli/blob/master/c/enc/ringbuffer.h"
+click node_enc_command "https://github.com/google/brotli/blob/master/c/enc/command.h"
+click node_enc_quality "https://github.com/google/brotli/blob/master/c/enc/quality.h"
+click node_enc_hash "https://github.com/google/brotli/blob/master/c/enc/hash.h"
+click node_enc_hq "https://github.com/google/brotli/blob/master/c/enc/backward_references_hq.c"
+click node_enc_bwr "https://github.com/google/brotli/blob/master/c/enc/backward_references.c"
+click node_enc_encoder_dict "https://github.com/google/brotli/blob/master/c/enc/encoder_dict.c"
+click node_enc_static_dict "https://github.com/google/brotli/blob/master/c/enc/static_dict.c"
+click node_enc_metablock "https://github.com/google/brotli/blob/master/c/enc/metablock.c"
+click node_enc_blocksplit "https://github.com/google/brotli/blob/master/c/enc/block_splitter.c"
+click node_enc_entropy "https://github.com/google/brotli/blob/master/c/enc/entropy_encode.c"
+click node_enc_histogram "https://github.com/google/brotli/blob/master/c/enc/histogram.h"
+click node_enc_bitstream "https://github.com/google/brotli/blob/master/c/enc/brotli_bit_stream.c"
+click node_com_constants "https://github.com/google/brotli/blob/master/c/common/constants.h"
+click node_com_dictionary "https://github.com/google/brotli/blob/master/c/common/dictionary.c"
+click node_com_transform "https://github.com/google/brotli/blob/master/c/common/transform.c"
+click node_com_context "https://github.com/google/brotli/blob/master/c/common/context.c"
+click node_com_shared "https://github.com/google/brotli/blob/master/c/common/shared_dictionary.c"
+click node_api_decode "https://github.com/google/brotli/blob/master/c/include/brotli/decode.h"
+click node_dec_decode "https://github.com/google/brotli/blob/master/c/dec/decode.c"
+click node_dec_state "https://github.com/google/brotli/blob/master/c/dec/state.c"
+click node_dec_huffman "https://github.com/google/brotli/blob/master/c/dec/huffman.c"
+click node_dec_bitreader "https://github.com/google/brotli/blob/master/c/dec/bit_reader.h"
+click node_dec_prefix "https://github.com/google/brotli/blob/master/c/dec/prefix.h"
+click node_tool_cli "https://github.com/google/brotli/blob/master/c/tools/brotli.c"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_py_brotli,node_py_cext,node_build_setup,node_tool_cli toneBlue
+class node_api_encode,node_enc_encode,node_enc_state,node_enc_params,node_enc_ring,node_enc_command toneAmber
+class node_enc_quality,node_enc_hash,node_enc_hq,node_enc_bwr,node_enc_encoder_dict,node_enc_static_dict toneMint
+class node_enc_metablock,node_enc_blocksplit,node_enc_entropy,node_enc_histogram,node_enc_bitstream toneRose
+class node_com_constants,node_com_dictionary,node_com_transform,node_com_context,node_com_shared toneIndigo
+class node_api_decode,node_dec_decode,node_dec_state,node_dec_huffman,node_dec_bitreader,node_dec_prefix toneTeal
