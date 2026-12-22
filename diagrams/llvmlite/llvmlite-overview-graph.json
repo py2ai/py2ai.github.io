@@ -1,0 +1,42 @@
+{
+  "owner": "numba",
+  "repo": "llvmlite",
+  "branch": "main",
+  "groups": [
+    {"id": "load", "name": "Library Loading", "label": "ctypes loader"},
+    {"id": "guard", "name": "Lock and Lifetime", "label": "ObjectRef + RLock"},
+    {"id": "marshal", "name": "String Marshalling", "label": "encode / decode"},
+    {"id": "irbuild", "name": "IR Construction", "label": "llvmlite.ir"},
+    {"id": "bind", "name": "LLVM Bindings", "label": "llvmlite.binding"}
+  ],
+  "nodes": [
+    {"id": "lib_wrapper", "label": "_lib_wrapper", "file": "ffi.py", "path": "llvmlite/binding/ffi.py", "group": "load", "groupId": "load", "shape": "hexagon", "desc": "Duck-types ctypes.CDLL: loads libllvmlite from the package resource path, proves the library works by calling the LLVMPY_GetVersionInfo symbol, then caches lazily wrapped functions in a dict."},
+    {"id": "utils", "label": "get_library_name", "file": "utils.py", "path": "llvmlite/utils.py", "group": "load", "groupId": "load", "shape": "box", "desc": "Three-line platform table that returns libllvmlite.dylib on darwin, libllvmlite.so on other posix systems and llvmlite.dll on Windows; importable without the binding to avoid setup.py bootstrapping loops."},
+    {"id": "llvm_lock", "label": "_LLVMLock", "file": "ffi.py", "path": "llvmlite/binding/ffi.py", "group": "guard", "groupId": "guard", "shape": "box", "desc": "One reentrant lock shared by every C-API call, with acquire/release callback hooks so callers can flush or re-acquire the GIL around the release window."},
+    {"id": "object_ref", "label": "ObjectRef", "file": "ffi.py", "path": "llvmlite/binding/ffi.py", "group": "guard", "groupId": "guard", "shape": "box", "desc": "Ownership wrapper around a raw LLVM pointer: close() disposes only when the ref is not borrowed, detach() drops it silently, and __del__ skips work once interpreter shutdown has begun."},
+    {"id": "output_string", "label": "OutputString", "file": "ffi.py", "path": "llvmlite/binding/ffi.py", "group": "marshal", "groupId": "marshal", "shape": "document", "desc": "Owns a char buffer handed back by the C API: from_return casts through c_void_p because c_char_p restype would already be converted, and close() frees it with LLVMPY_DisposeString unless it is borrowed."},
+    {"id": "common", "label": "common", "file": "common.py", "path": "llvmlite/binding/common.py", "group": "marshal", "groupId": "marshal", "shape": "box", "desc": "_encode_string and _decode_string are the only two text conversions in the whole binding: UTF-8 out on every argument, UTF-8 back on every returned byte string."},
+    {"id": "ir_builder", "label": "IRBuilder", "file": "builder.py", "path": "llvmlite/ir/builder.py", "group": "irbuild", "groupId": "irbuild", "shape": "hexagon", "desc": "Holds a block plus an integer anchor; every emitted instruction is spliced at that anchor and the anchor advances, which is how insertion position survives moves through nested blocks."},
+    {"id": "ir_values", "label": "NamedValue / Block", "file": "values.py", "path": "llvmlite/ir/values.py", "group": "irbuild", "groupId": "irbuild", "shape": "box", "desc": "Values carry a type and a scoped name; a Block owns an instruction list and one optional terminator, and replace() rewrites every use site in the function when an instruction is swapped."},
+    {"id": "ir_types", "label": "types", "file": "types.py", "path": "llvmlite/ir/types.py", "group": "irbuild", "groupId": "irbuild", "shape": "box", "desc": "Type objects that print themselves: opaque pointers by default, integer and float widths, function and aggregate types, plus constant formatting used by every literal in the emitted IR."},
+    {"id": "ir_module", "label": "ir.Module", "file": "module.py", "path": "llvmlite/ir/module.py", "group": "irbuild", "groupId": "irbuild", "shape": "document", "desc": "Owns globals in insertion order, a name scope and a metadata dedup cache; __repr__ assembles header, body and metadata lines into one textual module."},
+    {"id": "mod_ref", "label": "ModuleRef", "file": "module.py", "path": "llvmlite/binding/module.py", "group": "bind", "groupId": "bind", "shape": "box", "desc": "Python view of a live LLVM module: parse_assembly encodes the string, checks the error buffer before returning, and every accessor turns a null pointer into NameError."},
+    {"id": "initfini", "label": "llvm_version_info", "file": "initfini.py", "path": "llvmlite/binding/initfini.py", "group": "bind", "groupId": "bind", "shape": "box", "desc": "Packed integer from LLVMPY_GetVersionInfo is peeled one byte at a time and reversed, giving the major/minor/patch tuple that the rest of the binding branches on."}
+  ],
+  "edges": [
+    {"from": "lib_wrapper", "to": "utils", "label": "get_library_name() picks the filename"},
+    {"from": "lib_wrapper", "to": "llvm_lock", "label": "one lock shared by the function table"},
+    {"from": "object_ref", "to": "llvm_lock", "label": "_capi = lib, every call serialised"},
+    {"from": "lib_wrapper", "to": "initfini", "label": "GetVersionInfo probed at load"},
+    {"from": "output_string", "to": "lib_wrapper", "label": "LLVMPY_DisposeString on close"},
+    {"from": "output_string", "to": "common", "label": "bytes decoded as UTF-8"},
+    {"from": "mod_ref", "to": "common", "label": "source text encoded before the call"},
+    {"from": "mod_ref", "to": "object_ref", "label": "subclass of the disposal wrapper"},
+    {"from": "mod_ref", "to": "output_string", "label": "error buffer read after parse"},
+    {"from": "ir_builder", "to": "ir_values", "label": "_insert appends at the anchor"},
+    {"from": "ir_values", "to": "ir_types", "label": "every value holds a Type"},
+    {"from": "ir_values", "to": "ir_module", "label": "globals registered on the module"},
+    {"from": "ir_module", "to": "ir_types", "label": "identified types declared once"},
+    {"from": "ir_module", "to": "mod_ref", "label": "text handed to parse_assembly"}
+  ]
+}
