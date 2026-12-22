@@ -1,0 +1,43 @@
+{
+  "owner": "pyodide",
+  "repo": "pyodide",
+  "branch": "main",
+  "groups": [
+    {"id": "entry", "name": "JavaScript Entry", "label": "JavaScript Entry"},
+    {"id": "boot", "name": "CPython Boot", "label": "CPython Boot"},
+    {"id": "bridge", "name": "C to JS Bridge", "label": "C to JS Bridge"},
+    {"id": "package", "name": "Package Graph", "label": "Package Graph"},
+    {"id": "install", "name": "Wheel Install", "label": "Wheel Install"},
+    {"id": "build", "name": "Emscripten Build", "label": "Emscripten Build"}
+  ],
+  "nodes": [
+    {"id": "load_pyodide", "label": "loadPyodide", "file": "pyodide.ts", "path": "src/js/pyodide.ts", "group": "JavaScript Entry", "groupId": "entry", "desc": "Public entry: parses options, resolves the lockfile URL from indexURL and instantiates the Emscripten module through _createPyodideModule."},
+    {"id": "api_class", "label": "PyodideAPI_", "file": "api.ts", "path": "src/js/api.ts", "group": "JavaScript Entry", "groupId": "entry", "desc": "The object users get back: static loadPackage, runPython, runPythonAsync and the lockfile fields filled at boot."},
+    {"id": "main_c", "label": "main.c pyinit", "file": "main.c", "path": "src/core/main.c", "group": "CPython Boot", "groupId": "boot", "desc": "Appends the _pyodide_core builtin to the inittab, then starts CPython inside the wasm heap with a pre-sized memory."},
+    {"id": "memory_limit", "label": "createLimitedMemory", "file": "memory-limit.ts", "path": "src/js/memory-limit.ts", "group": "CPython Boot", "groupId": "boot", "desc": "Builds the WebAssembly.Memory before Emscripten runs so the heap ceiling is a number the caller chooses, capped at 65535 pages."},
+    {"id": "jsref", "label": "JsRef / jslib.c", "file": "jslib.c", "path": "src/core/jslib.c", "group": "C to JS Bridge", "groupId": "bridge", "desc": "A JsRef is an index into the JavaScript side HiWire table; JsRef_new and JsRef_pop convert between the two worlds without touching JS values."},
+    {"id": "jsproxy", "label": "JsProxy", "file": "jsproxy.c", "path": "src/core/jsproxy.c", "group": "C to JS Bridge", "groupId": "bridge", "desc": "Python wrapper for a JsRef, with heap subclasses generated on the fly to mirror whichever operators the wrapped object supports."},
+    {"id": "pyproxy", "label": "PyProxy", "file": "pyproxy.c", "path": "src/core/pyproxy.c", "group": "C to JS Bridge", "groupId": "bridge", "desc": "The reverse direction: a JavaScript handle owning a Python object, with explicit destroy because JS has no deterministic finalisation."},
+    {"id": "package_index", "label": "initializePackageIndex", "file": "load-package.ts", "path": "src/js/load-package.ts", "group": "Package Graph", "groupId": "package", "desc": "Parses pyodide-lock.json and refuses to continue when the lockfile abi_version does not match the loaded runtime."},
+    {"id": "package_manager", "label": "PackageManager", "file": "load-package.ts", "path": "src/js/load-package.ts", "group": "Package Graph", "groupId": "package", "desc": "Walks the depends arrays of the lockfile recursively, builds a toLoad map and downloads each wheel with a sha256 integrity check."},
+    {"id": "installer", "label": "Installer.install", "file": "installer.ts", "path": "src/js/installer.ts", "group": "Wheel Install", "groupId": "install", "desc": "Unpacks a wheel through the Python side loader, then asks for the list of shared objects it contains."},
+    {"id": "dynload", "label": "DynlibLoader", "file": "dynload.ts", "path": "src/js/dynload.ts", "group": "Wheel Install", "groupId": "install", "desc": "Calls _emscripten_dlopen_promise on each unpacked .so, serialised by an async lock because Python imports are synchronous."},
+    {"id": "emcc_flags", "label": "MAIN_MODULE_LDFLAGS", "file": "Makefile.envs", "path": "Makefile.envs", "group": "Emscripten Build", "groupId": "build", "desc": "The linker contract: INITIAL_MEMORY, ALLOW_MEMORY_GROWTH, MAXIMUM_MEMORY=4GB, STACK_SIZE=10MB and MAIN_MODULE=1 for dynamic linking."}
+  ],
+  "edges": [
+    {"from": "load_pyodide", "to": "main_c", "label": "instantiates the module"},
+    {"from": "load_pyodide", "to": "api_class", "label": "returns"},
+    {"from": "memory_limit", "to": "main_c", "label": "sizes the heap"},
+    {"from": "emcc_flags", "to": "main_c", "label": "links with"},
+    {"from": "api_class", "to": "package_index", "label": "awaits packageIndexReady"},
+    {"from": "package_index", "to": "package_manager", "label": "fills lockfile_packages"},
+    {"from": "package_manager", "to": "installer", "label": "hands over a wheel"},
+    {"from": "installer", "to": "dynload", "label": "reports shared objects"},
+    {"from": "dynload", "to": "jsref", "label": "returns handles"},
+    {"from": "jsref", "to": "jsproxy", "label": "is wrapped by"},
+    {"from": "main_c", "to": "pyproxy", "label": "exports Python objects"},
+    {"from": "pyproxy", "to": "jsref", "label": "allocates a ref"},
+    {"from": "api_class", "to": "jsproxy", "label": "returns to JS"},
+    {"from": "package_manager", "to": "jsref", "label": "creates proxies"}
+  ]
+}
