@@ -1,0 +1,152 @@
+flowchart TD
+
+subgraph group_entry["Setup Entry"]
+  node_mypycify["mypycify<br/>[build.py]"]
+  node_mypyc_build["mypyc_build<br/>[build.py]"]
+  node_get_cflags["get_cflags<br/>[build.py]"]
+  node_generate_c["generate_c<br/>[build.py]"]
+  node_shim_gen["generate_c_extension_shim<br/>[build.py]"]
+end
+
+subgraph group_front["Type Check Front End"]
+  node_parse_typecheck["parse_and_typecheck<br/>[emitmodule.py]"]
+  node_mypyc_plugin["MypycPlugin<br/>[emitmodule.py]"]
+end
+
+subgraph group_irbuild["IR Build"]
+  node_build_ir["build_ir<br/>[main.py]"]
+  node_ir_builder["IRBuilder<br/>[builder.py]"]
+  node_ir_visitor["IRBuilderVisitor<br/>[visitor.py]"]
+  node_prebuild_visitor["PreBuildVisitor<br/>[prebuildvisitor.py]"]
+  node_ll_builder["LowLevelIRBuilder<br/>[ll_builder.py]"]
+  node_compute_vtable["compute_vtable<br/>[vtable.py]"]
+end
+
+subgraph group_irmodel["IR Model"]
+  node_class_ir["ClassIR<br/>[class_ir.py]"]
+  node_func_ir["FuncIR<br/>[func_ir.py]"]
+  node_module_ir["ModuleIR<br/>[module_ir.py]"]
+  node_rtype["RType<br/>[rtypes.py]"]
+  node_rprimitive["RPrimitive / int64<br/>[rtypes.py]"]
+  node_basic_block["BasicBlock<br/>[ops.py]"]
+  node_call_c_op["CallC<br/>[ops.py]"]
+end
+
+subgraph group_prim["Primitive Registry"]
+  node_cfunc_desc["CFunctionDescription<br/>[registry.py]"]
+  node_method_op_reg["method_op<br/>[registry.py]"]
+  node_int_ops_prims["int_ops primitives<br/>[int_ops.py]"]
+end
+
+subgraph group_passes["Transform Passes"]
+  node_uninit["insert_uninit_checks<br/>[uninit.py]"]
+  node_exceptions["insert_exception_handling<br/>[exceptions.py]"]
+  node_refcount["insert_ref_count_opcodes<br/>[refcount.py]"]
+  node_lower_pass["lower_ir<br/>[lower.py]"]
+  node_lowering_registry["lowering_registry<br/>[registry.py]"]
+  node_dataflow["dataflow analyses<br/>[dataflow.py]"]
+end
+
+subgraph group_emit["C Emission"]
+  node_group_gen["GroupGenerator<br/>[emitmodule.py]"]
+  node_emitter["Emitter<br/>[emit.py]"]
+  node_func_emit["FunctionEmitterVisitor<br/>[emitfunc.py]"]
+  node_class_emit["generate_slots<br/>[emitclass.py]"]
+end
+
+subgraph group_runtime["C Runtime"]
+  node_cpy_h["lib-rt CPy.h<br/>[CPy.h]"]
+end
+
+node_mypycify -->|"build_ext calls it"| node_mypyc_build
+node_mypycify -->|"generates C first"| node_generate_c
+node_mypyc_build -->|"per platform flags"| node_get_cflags
+node_mypyc_build -->|"one shim per module"| node_shim_gen
+node_generate_c -->|"front end"| node_parse_typecheck
+node_parse_typecheck -->|"installs the plugin"| node_mypyc_plugin
+node_parse_typecheck -->|"typed AST"| node_build_ir
+node_build_ir -->|"free symbols first"| node_prebuild_visitor
+node_build_ir -->|"second pass"| node_ir_visitor
+node_ir_visitor -->|"emits into it"| node_ir_builder
+node_ir_builder -->|"fills class IR"| node_class_ir
+node_ir_builder -->|"appends functions"| node_func_ir
+node_build_ir -->|"per native class"| node_compute_vtable
+node_compute_vtable -->|"writes slot indices"| node_class_ir
+node_class_ir -->|"attribute types"| node_rtype
+node_func_ir -->|"made of blocks"| node_basic_block
+node_basic_block -->|"contains calls"| node_call_c_op
+node_call_c_op -->|"described by"| node_cfunc_desc
+node_method_op_reg -->|"creates descriptions"| node_cfunc_desc
+node_int_ops_prims -->|"registers through"| node_method_op_reg
+node_ir_builder -->|"matches primitives"| node_method_op_reg
+node_cfunc_desc -->|"typed args"| node_rtype
+node_rprimitive -->|"subclass"| node_rtype
+node_module_ir -->|"groups classes"| node_class_ir
+node_module_ir -->|"groups functions"| node_func_ir
+node_func_ir -->|"pass 1"| node_uninit
+node_uninit -->|"pass 2"| node_exceptions
+node_exceptions -->|"pass 3"| node_refcount
+node_refcount -->|"pass 4"| node_lower_pass
+node_lower_pass -->|"dispatch by name"| node_lowering_registry
+node_lowering_registry -->|"uses low level builder"| node_ll_builder
+node_refcount -->|"live register analysis"| node_dataflow
+node_dataflow -->|"walks the CFG"| node_basic_block
+node_lower_pass -->|"lowered IR"| node_group_gen
+node_group_gen -->|"line buffer"| node_emitter
+node_group_gen -->|"type objects"| node_class_emit
+node_group_gen -->|"function bodies"| node_func_emit
+node_func_emit -->|"emit_line"| node_emitter
+node_class_emit -->|"emit_line"| node_emitter
+node_emitter -->|"calls CPy helpers"| node_cpy_h
+node_func_emit -->|"CPyTagged ops"| node_cpy_h
+node_module_ir -->|"one group at a time"| node_group_gen
+node_shim_gen -->|"imports the library"| node_group_gen
+
+click node_mypycify "https://github.com/python/mypy/blob/master/mypyc/build.py"
+click node_mypyc_build "https://github.com/python/mypy/blob/master/mypyc/build.py"
+click node_get_cflags "https://github.com/python/mypy/blob/master/mypyc/build.py"
+click node_generate_c "https://github.com/python/mypy/blob/master/mypyc/build.py"
+click node_shim_gen "https://github.com/python/mypy/blob/master/mypyc/build.py"
+click node_parse_typecheck "https://github.com/python/mypy/blob/master/mypyc/codegen/emitmodule.py"
+click node_mypyc_plugin "https://github.com/python/mypy/blob/master/mypyc/codegen/emitmodule.py"
+click node_build_ir "https://github.com/python/mypy/blob/master/mypyc/irbuild/main.py"
+click node_ir_builder "https://github.com/python/mypy/blob/master/mypyc/irbuild/builder.py"
+click node_ir_visitor "https://github.com/python/mypy/blob/master/mypyc/irbuild/visitor.py"
+click node_prebuild_visitor "https://github.com/python/mypy/blob/master/mypyc/irbuild/prebuildvisitor.py"
+click node_ll_builder "https://github.com/python/mypy/blob/master/mypyc/irbuild/ll_builder.py"
+click node_compute_vtable "https://github.com/python/mypy/blob/master/mypyc/irbuild/vtable.py"
+click node_class_ir "https://github.com/python/mypy/blob/master/mypyc/ir/class_ir.py"
+click node_func_ir "https://github.com/python/mypy/blob/master/mypyc/ir/func_ir.py"
+click node_module_ir "https://github.com/python/mypy/blob/master/mypyc/ir/module_ir.py"
+click node_rtype "https://github.com/python/mypy/blob/master/mypyc/ir/rtypes.py"
+click node_rprimitive "https://github.com/python/mypy/blob/master/mypyc/ir/rtypes.py"
+click node_basic_block "https://github.com/python/mypy/blob/master/mypyc/ir/ops.py"
+click node_call_c_op "https://github.com/python/mypy/blob/master/mypyc/ir/ops.py"
+click node_cfunc_desc "https://github.com/python/mypy/blob/master/mypyc/primitives/registry.py"
+click node_method_op_reg "https://github.com/python/mypy/blob/master/mypyc/primitives/registry.py"
+click node_int_ops_prims "https://github.com/python/mypy/blob/master/mypyc/primitives/int_ops.py"
+click node_uninit "https://github.com/python/mypy/blob/master/mypyc/transform/uninit.py"
+click node_exceptions "https://github.com/python/mypy/blob/master/mypyc/transform/exceptions.py"
+click node_refcount "https://github.com/python/mypy/blob/master/mypyc/transform/refcount.py"
+click node_lower_pass "https://github.com/python/mypy/blob/master/mypyc/transform/lower.py"
+click node_lowering_registry "https://github.com/python/mypy/blob/master/mypyc/lower/registry.py"
+click node_dataflow "https://github.com/python/mypy/blob/master/mypyc/analysis/dataflow.py"
+click node_group_gen "https://github.com/python/mypy/blob/master/mypyc/codegen/emitmodule.py"
+click node_emitter "https://github.com/python/mypy/blob/master/mypyc/codegen/emit.py"
+click node_func_emit "https://github.com/python/mypy/blob/master/mypyc/codegen/emitfunc.py"
+click node_class_emit "https://github.com/python/mypy/blob/master/mypyc/codegen/emitclass.py"
+click node_cpy_h "https://github.com/python/mypy/blob/master/mypyc/lib-rt/CPy.h"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_mypycify,node_mypyc_build,node_get_cflags,node_generate_c,node_shim_gen,node_group_gen,node_emitter,node_func_emit,node_class_emit toneBlue
+class node_parse_typecheck,node_mypyc_plugin,node_cpy_h toneAmber
+class node_build_ir,node_ir_builder,node_ir_visitor,node_prebuild_visitor,node_ll_builder,node_compute_vtable toneMint
+class node_class_ir,node_func_ir,node_module_ir,node_rtype,node_rprimitive,node_basic_block,node_call_c_op toneRose
+class node_cfunc_desc,node_method_op_reg,node_int_ops_prims toneIndigo
+class node_uninit,node_exceptions,node_refcount,node_lower_pass,node_lowering_registry,node_dataflow toneTeal
