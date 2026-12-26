@@ -1,0 +1,141 @@
+flowchart TD
+
+subgraph group_boot["Boot and settings"]
+  node_serve["serve&#40;&#41;<br/>entry point"]
+  node_runner["runner<br/>command line"]
+  node_adjustments["Adjustments<br/>settings object"]
+  node_create_server["create_server<br/>factory function"]
+  node_multi_socket_server["MultiSocketServer<br/>aggregate runner"]
+end
+
+subgraph group_accept["Listening sockets"]
+  node_base_server["BaseWSGIServer<br/>accepting socket"]
+  node_tcp_server["TcpWSGIServer<br/>TCP listener"]
+  node_unix_server["UnixWSGIServer<br/>unix listener"]
+end
+
+subgraph group_loop["Selector loop"]
+  node_wasyncore_loop["loop and poll<br/>select loop"]
+  node_trigger["trigger<br/>wakeup pipe"]
+end
+
+subgraph group_conn["Connection channel"]
+  node_http_channel["HTTPChannel<br/>per connection object"]
+  node_flush_some["_flush_some<br/>output drain"]
+  node_send_continue["send_continue<br/>interim response"]
+end
+
+subgraph group_http["HTTP parsing"]
+  node_request_parser["HTTPRequestParser<br/>request state machine"]
+  node_parse_header["parse_header<br/>header walker"]
+  node_crack_first_line["crack_first_line<br/>start line regex"]
+  node_split_uri["split_uri<br/>target splitter"]
+  node_rfc7230["rfc7230<br/>grammar constants"]
+end
+
+subgraph group_body["Body receivers"]
+  node_fixed_receiver["FixedStreamReceiver<br/>content length body"]
+  node_chunked_receiver["ChunkedReceiver<br/>chunked body"]
+end
+
+subgraph group_work["Threads and WSGI"]
+  node_dispatcher["ThreadedTaskDispatcher<br/>thread pool"]
+  node_handler_thread["handler_thread<br/>worker loop"]
+  node_task_base["Task<br/>response state"]
+  node_wsgi_task["WSGITask<br/>WSGI call wrapper"]
+  node_error_task["ErrorTask<br/>error reply"]
+  node_get_environment["get_environment<br/>environ builder"]
+end
+
+subgraph group_out["Framing and buffers"]
+  node_build_response_header["build_response_header<br/>header writer"]
+  node_utilities["utilities<br/>errors and dates"]
+  node_overflow_buffer["OverflowableBuffer<br/>output buffer"]
+  node_file_buffer["ReadOnlyFileBasedBuffer<br/>file wrapper"]
+  node_proxy_headers["proxy middleware<br/>WSGI wrapper"]
+end
+
+node_runner -->|"dotted name"| node_serve
+node_serve -->|"serve&#40;app&#41;"| node_create_server
+node_create_server -->|"Adjustments&#40;**kw&#41;"| node_adjustments
+node_create_server -->|"many sockets"| node_multi_socket_server
+node_create_server -->|"sockinfo"| node_tcp_server
+node_create_server -->|"AF_UNIX"| node_unix_server
+node_multi_socket_server -->|"registered map"| node_tcp_server
+node_tcp_server -->|"extends"| node_base_server
+node_unix_server -->|"extends"| node_base_server
+node_base_server -->|"run&#40;&#41;"| node_wasyncore_loop
+node_base_server -->|"self.trigger"| node_trigger
+node_trigger -->|"wake select"| node_wasyncore_loop
+node_base_server -->|"handle_accept"| node_http_channel
+node_base_server -->|"trusted_proxy"| node_proxy_headers
+node_http_channel -->|"parser_class"| node_request_parser
+node_http_channel -->|"handle_write"| node_flush_some
+node_http_channel -->|"expect header"| node_send_continue
+node_request_parser -->|"double CRLF found"| node_parse_header
+node_request_parser -->|"absolute form"| node_split_uri
+node_parse_header -->|"first line"| node_crack_first_line
+node_parse_header -->|"field patterns"| node_rfc7230
+node_request_parser -->|"content length"| node_fixed_receiver
+node_request_parser -->|"chunked encoding"| node_chunked_receiver
+node_fixed_receiver -->|"append"| node_overflow_buffer
+node_chunked_receiver -->|"append"| node_overflow_buffer
+node_http_channel -->|"add_task"| node_dispatcher
+node_dispatcher -->|"queue entry"| node_handler_thread
+node_handler_thread -->|"service&#40;&#41;"| node_task_base
+node_task_base -->|"execute"| node_wsgi_task
+node_task_base -->|"request.error"| node_error_task
+node_task_base -->|"first write"| node_build_response_header
+node_wsgi_task -->|"environ"| node_get_environment
+node_wsgi_task -->|"wsgi.file_wrapper"| node_file_buffer
+node_build_response_header -->|"build_http_date"| node_utilities
+node_error_task -->|"to_response"| node_utilities
+node_build_response_header -->|"write_soon"| node_http_channel
+node_file_buffer -->|"flush later"| node_http_channel
+node_http_channel -->|"outbufs"| node_overflow_buffer
+
+click node_serve "https://github.com/Pylons/waitress/blob/main/src/waitress/__init__.py"
+click node_runner "https://github.com/Pylons/waitress/blob/main/src/waitress/runner.py"
+click node_adjustments "https://github.com/Pylons/waitress/blob/main/src/waitress/adjustments.py"
+click node_create_server "https://github.com/Pylons/waitress/blob/main/src/waitress/server.py"
+click node_multi_socket_server "https://github.com/Pylons/waitress/blob/main/src/waitress/server.py"
+click node_base_server "https://github.com/Pylons/waitress/blob/main/src/waitress/server.py"
+click node_tcp_server "https://github.com/Pylons/waitress/blob/main/src/waitress/server.py"
+click node_unix_server "https://github.com/Pylons/waitress/blob/main/src/waitress/server.py"
+click node_wasyncore_loop "https://github.com/Pylons/waitress/blob/main/src/waitress/wasyncore.py"
+click node_trigger "https://github.com/Pylons/waitress/blob/main/src/waitress/trigger.py"
+click node_http_channel "https://github.com/Pylons/waitress/blob/main/src/waitress/channel.py"
+click node_flush_some "https://github.com/Pylons/waitress/blob/main/src/waitress/channel.py"
+click node_send_continue "https://github.com/Pylons/waitress/blob/main/src/waitress/channel.py"
+click node_request_parser "https://github.com/Pylons/waitress/blob/main/src/waitress/parser.py"
+click node_parse_header "https://github.com/Pylons/waitress/blob/main/src/waitress/parser.py"
+click node_crack_first_line "https://github.com/Pylons/waitress/blob/main/src/waitress/parser.py"
+click node_split_uri "https://github.com/Pylons/waitress/blob/main/src/waitress/parser.py"
+click node_rfc7230 "https://github.com/Pylons/waitress/blob/main/src/waitress/rfc7230.py"
+click node_fixed_receiver "https://github.com/Pylons/waitress/blob/main/src/waitress/receiver.py"
+click node_chunked_receiver "https://github.com/Pylons/waitress/blob/main/src/waitress/receiver.py"
+click node_dispatcher "https://github.com/Pylons/waitress/blob/main/src/waitress/task.py"
+click node_handler_thread "https://github.com/Pylons/waitress/blob/main/src/waitress/task.py"
+click node_task_base "https://github.com/Pylons/waitress/blob/main/src/waitress/task.py"
+click node_wsgi_task "https://github.com/Pylons/waitress/blob/main/src/waitress/task.py"
+click node_error_task "https://github.com/Pylons/waitress/blob/main/src/waitress/task.py"
+click node_get_environment "https://github.com/Pylons/waitress/blob/main/src/waitress/task.py"
+click node_build_response_header "https://github.com/Pylons/waitress/blob/main/src/waitress/task.py"
+click node_utilities "https://github.com/Pylons/waitress/blob/main/src/waitress/utilities.py"
+click node_overflow_buffer "https://github.com/Pylons/waitress/blob/main/src/waitress/buffers.py"
+click node_file_buffer "https://github.com/Pylons/waitress/blob/main/src/waitress/buffers.py"
+click node_proxy_headers "https://github.com/Pylons/waitress/blob/main/src/waitress/proxy_headers.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_serve,node_runner,node_adjustments,node_create_server,node_multi_socket_server,node_dispatcher,node_handler_thread,node_task_base,node_wsgi_task,node_error_task,node_get_environment toneBlue
+class node_base_server,node_tcp_server,node_unix_server,node_build_response_header,node_utilities,node_overflow_buffer,node_file_buffer,node_proxy_headers toneAmber
+class node_wasyncore_loop,node_trigger toneMint
+class node_http_channel,node_flush_some,node_send_continue toneRose
+class node_request_parser,node_parse_header,node_crack_first_line,node_split_uri,node_rfc7230 toneIndigo
+class node_fixed_receiver,node_chunked_receiver toneTeal
