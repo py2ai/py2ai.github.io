@@ -1,0 +1,142 @@
+flowchart TD
+
+subgraph group_boot["Startup"]
+  node_entry_main["main&#40;&#41;<br/>three line stub"]
+  node_options_table["uwsgi_base_options<br/>836 entries"]
+  node_config_engine["uwsgiconfig.py<br/>build driver"]
+  node_config_parsers["Config loading<br/>ini, yaml, xml, json"]
+  node_init_c["uwsgi_init<br/>startup order"]
+end
+
+subgraph group_control["Master control"]
+  node_master_loop["master_loop<br/>one second cycle"]
+  node_shared_area["Shared block<br/>mmap MAP_ANON"]
+  node_stats_server["Stats server<br/>JSON over socket"]
+  node_rb_timers["uwsgi_init_rb_timer<br/>red-black tree"]
+  node_master_checks["uwsgi_master_check_harakiri<br/>timestamp compare"]
+  node_chain_reload["uwsgi_master_check_chain<br/>[master_checks.c]"]
+  node_master_events["uwsgi_master_manage_events<br/>fd dispatch"]
+end
+
+subgraph group_workers["Worker processes"]
+  node_respawn_worker["uwsgi_respawn_worker<br/>fork per worker"]
+  node_worker_loop["simple_loop_run<br/>accept, recv, close"]
+  node_worker_signals["Signal table<br/>256 slots per process"]
+  node_mules["Mules<br/>off-request workers"]
+  node_spoolers["Spoolers<br/>queued jobs"]
+end
+
+subgraph group_io["Sockets and events"]
+  node_sockets["bind_to_tcp<br/>listener setup"]
+  node_protocol["uwsgi protocol<br/>packet parser"]
+  node_event_queue["Event queue<br/>epoll, kqueue, poll"]
+  node_gateway["Gateways<br/>extra front ends"]
+end
+
+subgraph group_python["Python embedding"]
+  node_python_plugin["Python plugin<br/>embedded interpreter"]
+  node_wsgi_call["uwsgi_request_wsgi<br/>per-request call"]
+  node_wsgi_environ["uwsgi_request_subhandler_wsgi<br/>iovec to dict"]
+  node_pyloader["App loader<br/>module import"]
+  node_gil_switch["GIL hooks<br/>real or fake"]
+end
+
+subgraph group_emperor["Emperor"]
+  node_emperor_loop["emperor_loop<br/>vassal supervisor"]
+  node_emperor_vassal["emperor_add<br/>throttled spawn"]
+end
+
+subgraph group_support["Support subsystems"]
+  node_clock_source["uwsgi_now<br/>pluggable clock"]
+  node_routing["Internal router<br/>rule chains"]
+  node_cache["Cache store<br/>shared memory"]
+end
+
+node_entry_main -->|"uwsgi_init"| node_init_c
+node_options_table -->|"parsed flags"| node_init_c
+node_config_parsers -->|"fills"| node_options_table
+node_config_engine -->|"links"| node_entry_main
+node_init_c -->|"allocates"| node_shared_area
+node_init_c -->|"master mode"| node_master_loop
+node_init_c -->|"emperor mode"| node_emperor_loop
+node_sockets -->|"bound first"| node_init_c
+node_master_loop -->|"wait"| node_event_queue
+node_master_loop -->|"next timer"| node_rb_timers
+node_rb_timers -->|"uwsgi_now"| node_clock_source
+node_master_loop -->|"each second"| node_master_checks
+node_master_checks -->|"backlog"| node_shared_area
+node_master_checks -->|"current_time"| node_clock_source
+node_master_loop -->|"status flag"| node_chain_reload
+node_master_loop -->|"interesting fd"| node_master_events
+node_event_queue -->|"ready fds"| node_master_events
+node_master_events -->|"read pipe"| node_worker_signals
+node_master_events -->|"reap"| node_respawn_worker
+node_master_checks -->|"after kill"| node_respawn_worker
+node_respawn_worker -->|"fork"| node_worker_loop
+node_sockets -->|"inherited fds"| node_worker_loop
+node_worker_signals -->|"wakeup"| node_worker_loop
+node_worker_loop -->|"recv"| node_protocol
+node_protocol -->|"modifier1"| node_python_plugin
+node_python_plugin -->|"request hook"| node_wsgi_call
+node_python_plugin -->|"init apps"| node_pyloader
+node_pyloader -->|"callable"| node_wsgi_call
+node_wsgi_call -->|"build environ"| node_wsgi_environ
+node_wsgi_call -->|"acquire"| node_gil_switch
+node_wsgi_call -->|"response"| node_worker_loop
+node_wsgi_call -->|"routing rules"| node_routing
+node_master_loop -->|"stats fd"| node_stats_server
+node_stats_server -->|"counters"| node_shared_area
+node_master_loop -->|"spawn"| node_mules
+node_master_loop -->|"spawn"| node_spoolers
+node_master_checks -->|"harakiri"| node_spoolers
+node_master_loop -->|"spawn"| node_gateway
+node_gateway -->|"route rules"| node_routing
+node_cache -->|"headers"| node_shared_area
+node_emperor_loop -->|"scan dirs"| node_emperor_vassal
+node_emperor_vassal -->|"vassal process"| node_master_loop
+
+click node_entry_main "https://github.com/unbit/uwsgi/blob/master/uwsgi_main.c"
+click node_options_table "https://github.com/unbit/uwsgi/blob/master/core/uwsgi.c"
+click node_config_engine "https://github.com/unbit/uwsgi/blob/master/uwsgiconfig.py"
+click node_config_parsers "https://github.com/unbit/uwsgi/blob/master/core/config.c"
+click node_init_c "https://github.com/unbit/uwsgi/blob/master/core/init.c"
+click node_master_loop "https://github.com/unbit/uwsgi/blob/master/core/master.c"
+click node_shared_area "https://github.com/unbit/uwsgi/blob/master/core/uwsgi.c"
+click node_stats_server "https://github.com/unbit/uwsgi/blob/master/core/stats.c"
+click node_rb_timers "https://github.com/unbit/uwsgi/blob/master/core/rb_timers.c"
+click node_clock_source "https://github.com/unbit/uwsgi/blob/master/core/clock.c"
+click node_master_checks "https://github.com/unbit/uwsgi/blob/master/core/master_checks.c"
+click node_chain_reload "https://github.com/unbit/uwsgi/blob/master/core/master_checks.c"
+click node_master_events "https://github.com/unbit/uwsgi/blob/master/core/master_events.c"
+click node_respawn_worker "https://github.com/unbit/uwsgi/blob/master/core/master_utils.c"
+click node_worker_loop "https://github.com/unbit/uwsgi/blob/master/core/loop.c"
+click node_worker_signals "https://github.com/unbit/uwsgi/blob/master/core/signal.c"
+click node_mules "https://github.com/unbit/uwsgi/blob/master/core/mule.c"
+click node_spoolers "https://github.com/unbit/uwsgi/blob/master/core/spooler.c"
+click node_sockets "https://github.com/unbit/uwsgi/blob/master/core/socket.c"
+click node_protocol "https://github.com/unbit/uwsgi/blob/master/core/protocol.c"
+click node_event_queue "https://github.com/unbit/uwsgi/blob/master/core/event.c"
+click node_gateway "https://github.com/unbit/uwsgi/blob/master/core/gateway.c"
+click node_python_plugin "https://github.com/unbit/uwsgi/blob/master/plugins/python/python_plugin.c"
+click node_wsgi_call "https://github.com/unbit/uwsgi/blob/master/plugins/python/wsgi_handlers.c"
+click node_wsgi_environ "https://github.com/unbit/uwsgi/blob/master/plugins/python/wsgi_subhandler.c"
+click node_pyloader "https://github.com/unbit/uwsgi/blob/master/plugins/python/pyloader.c"
+click node_gil_switch "https://github.com/unbit/uwsgi/blob/master/plugins/python/gil.c"
+click node_emperor_loop "https://github.com/unbit/uwsgi/blob/master/core/emperor.c"
+click node_emperor_vassal "https://github.com/unbit/uwsgi/blob/master/core/emperor.c"
+click node_routing "https://github.com/unbit/uwsgi/blob/master/core/routing.c"
+click node_cache "https://github.com/unbit/uwsgi/blob/master/core/cache.c"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_entry_main,node_options_table,node_config_engine,node_config_parsers,node_init_c,node_clock_source,node_routing,node_cache toneBlue
+class node_master_loop,node_shared_area,node_stats_server,node_rb_timers,node_master_checks,node_chain_reload,node_master_events toneAmber
+class node_respawn_worker,node_worker_loop,node_worker_signals,node_mules,node_spoolers toneMint
+class node_sockets,node_protocol,node_event_queue,node_gateway toneRose
+class node_python_plugin,node_wsgi_call,node_wsgi_environ,node_pyloader,node_gil_switch toneIndigo
+class node_emperor_loop,node_emperor_vassal toneTeal
