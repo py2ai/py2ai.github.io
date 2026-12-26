@@ -1,0 +1,149 @@
+flowchart TD
+
+subgraph group_entry["Entry and config"]
+  node_cli["main<br/>argparse entry"]
+  node_config["Config<br/>attribute defaults"]
+  node_sockets["Sockets<br/>bound descriptors"]
+end
+
+subgraph group_proc["Runner and processes"]
+  node_run["run<br/>worker selector"]
+  node_populate["_populate<br/>spawn context"]
+  node_load_app["load_application<br/>import and wrap"]
+end
+
+subgraph group_asyncio["asyncio backend"]
+  node_asyncio_serve["worker_serve<br/>asyncio supervisor"]
+  node_asyncio_lifespan["Lifespan<br/>queue driven"]
+  node_asyncio_tcp["TCPServer<br/>stream reader"]
+  node_asyncio_udp["UDPServer<br/>datagram protocol"]
+  node_task_group["TaskGroup<br/>asyncio wrapper"]
+  node_worker_context["WorkerContext<br/>requests and time"]
+end
+
+subgraph group_trio["trio backend"]
+  node_trio_serve["worker_serve<br/>trio supervisor"]
+  node_trio_lifespan["Lifespan<br/>memory channels"]
+  node_trio_tcp["TCPServer<br/>SSLStream reader"]
+end
+
+subgraph group_protocol["Protocols"]
+  node_protocol_wrapper["ProtocolWrapper<br/>version switch"]
+  node_h11["H11Protocol<br/>HTTP/1.1"]
+  node_h2["H2Protocol<br/>HTTP/2"]
+  node_stream_buffer["StreamBuffer<br/>flow control"]
+  node_quic["QuicProtocol<br/>HTTP/3 transport"]
+  node_h3["H3Protocol<br/>HTTP/3 streams"]
+end
+
+subgraph group_appbound["App boundary"]
+  node_http_stream["HTTPStream<br/>ASGI scope"]
+  node_ws_stream["WSStream<br/>websocket scope"]
+  node_handshake["Handshake<br/>wsproto checks"]
+  node_asgi_wrapper["ASGIWrapper<br/>pass through"]
+  node_wsgi_wrapper["WSGIWrapper<br/>thread hop"]
+end
+
+subgraph group_extra["Middleware and telemetry"]
+  node_dispatcher["DispatcherMiddleware<br/>mount routing"]
+  node_proxy_fix["ProxyFixMiddleware<br/>forwarded headers"]
+  node_http_to_https["HTTPToHTTPSRedirectMiddleware<br/>scheme redirect"]
+  node_statsd_logger["StatsdLogger<br/>metrics sink"]
+  node_access_logger["Logger<br/>access format"]
+  node_filter_pseudo["filter_pseudo_headers<br/>authority to host"]
+end
+
+node_cli -->|"sentinel flags"| node_config
+node_cli -->|"return run&#40;config&#41;"| node_run
+node_config -->|"create_sockets&#40;&#41;"| node_sockets
+node_sockets -->|"bound once"| node_run
+node_run -->|"spawn ctx"| node_populate
+node_populate -->|"target"| node_asyncio_serve
+node_populate -->|"target"| node_trio_serve
+node_run -->|"workers=0"| node_asyncio_serve
+node_run -->|"workers=0"| node_trio_serve
+node_run -->|"reloader"| node_load_app
+node_load_app -->|"is_asgi&#40;&#41;"| node_asgi_wrapper
+node_load_app -->|"wsgi mode"| node_wsgi_wrapper
+node_asyncio_serve -->|"handle_lifespan"| node_asyncio_lifespan
+node_asyncio_serve -->|"start_server"| node_asyncio_tcp
+node_asyncio_serve -->|"datagram endpoint"| node_asyncio_udp
+node_asyncio_serve -->|"max_requests"| node_worker_context
+node_asyncio_serve -->|"set_statsd_logger_class"| node_statsd_logger
+node_asyncio_tcp -->|"TaskGroup"| node_task_group
+node_asyncio_tcp -->|"alpn_protocol"| node_protocol_wrapper
+node_asyncio_udp -->|"QuicProtocol"| node_quic
+node_trio_serve -->|"nursery.start"| node_trio_lifespan
+node_trio_serve -->|"serve_listeners"| node_trio_tcp
+node_trio_tcp -->|"alpn_protocol"| node_protocol_wrapper
+node_config -->|"h2 limits"| node_protocol_wrapper
+node_protocol_wrapper -->|"default"| node_h11
+node_protocol_wrapper -->|"alpn h2"| node_h2
+node_protocol_wrapper -->|"h2c upgrade"| node_h2
+node_h11 -->|"HTTP branch"| node_http_stream
+node_h11 -->|"upgrade header"| node_ws_stream
+node_h2 -->|"RequestReceived"| node_http_stream
+node_h2 -->|"CONNECT stream"| node_ws_stream
+node_h2 -->|"per stream"| node_stream_buffer
+node_h2 -->|"headers"| node_filter_pseudo
+node_quic -->|"ProtocolNegotiated"| node_h3
+node_h3 -->|"HeadersReceived"| node_http_stream
+node_h3 -->|"CONNECT stream"| node_ws_stream
+node_h3 -->|"headers"| node_filter_pseudo
+node_http_stream -->|"await app"| node_asgi_wrapper
+node_http_stream -->|"log.access"| node_access_logger
+node_http_stream -->|"mount routing"| node_dispatcher
+node_http_stream -->|"trusted hops"| node_proxy_fix
+node_http_stream -->|"scheme redirect"| node_http_to_https
+node_asyncio_lifespan -->|"lifespan fan-out"| node_dispatcher
+node_trio_lifespan -->|"lifespan fan-out"| node_dispatcher
+node_ws_stream -->|"is_valid"| node_handshake
+node_ws_stream -->|"log.access"| node_access_logger
+node_config -->|"statsd_host"| node_statsd_logger
+
+click node_cli "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/__main__.py"
+click node_config "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/config.py"
+click node_sockets "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/config.py"
+click node_run "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/run.py"
+click node_populate "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/run.py"
+click node_load_app "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/utils.py"
+click node_asyncio_serve "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/asyncio/run.py"
+click node_asyncio_lifespan "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/asyncio/lifespan.py"
+click node_asyncio_tcp "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/asyncio/tcp_server.py"
+click node_asyncio_udp "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/asyncio/udp_server.py"
+click node_task_group "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/asyncio/task_group.py"
+click node_worker_context "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/asyncio/worker_context.py"
+click node_trio_serve "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/trio/run.py"
+click node_trio_lifespan "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/trio/lifespan.py"
+click node_trio_tcp "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/trio/tcp_server.py"
+click node_protocol_wrapper "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/protocol/__init__.py"
+click node_h11 "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/protocol/h11.py"
+click node_h2 "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/protocol/h2.py"
+click node_stream_buffer "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/protocol/h2.py"
+click node_quic "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/protocol/quic.py"
+click node_h3 "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/protocol/h3.py"
+click node_http_stream "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/protocol/http_stream.py"
+click node_ws_stream "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/protocol/ws_stream.py"
+click node_handshake "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/protocol/ws_stream.py"
+click node_asgi_wrapper "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/app_wrappers.py"
+click node_wsgi_wrapper "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/app_wrappers.py"
+click node_dispatcher "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/middleware/dispatcher.py"
+click node_proxy_fix "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/middleware/proxy_fix.py"
+click node_http_to_https "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/middleware/http_to_https.py"
+click node_statsd_logger "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/statsd.py"
+click node_access_logger "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/logging.py"
+click node_filter_pseudo "https://github.com/pgjones/hypercorn/blob/main/src/hypercorn/utils.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cli,node_config,node_sockets,node_dispatcher,node_proxy_fix,node_http_to_https,node_statsd_logger,node_access_logger,node_filter_pseudo toneBlue
+class node_run,node_populate,node_load_app toneAmber
+class node_asyncio_serve,node_asyncio_lifespan,node_asyncio_tcp,node_asyncio_udp,node_task_group,node_worker_context toneMint
+class node_trio_serve,node_trio_lifespan,node_trio_tcp toneRose
+class node_protocol_wrapper,node_h11,node_h2,node_stream_buffer,node_quic,node_h3 toneIndigo
+class node_http_stream,node_ws_stream,node_handshake,node_asgi_wrapper,node_wsgi_wrapper toneTeal
