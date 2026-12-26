@@ -1,0 +1,149 @@
+flowchart TD
+
+subgraph group_loop["Event loop"]
+  node_ioloop_class{{"IOLoop<br/>[ioloop.py]"}}
+  node_epoll_constants["READ / WRITE bits<br/>[ioloop.py]"]
+  node_run_sync["IOLoop.run_sync<br/>[ioloop.py]"]
+  node_periodic_callback["PeriodicCallback<br/>[ioloop.py]"]
+  node_pending_tasks["_pending_tasks<br/>[ioloop.py]"]
+end
+
+subgraph group_bridge["asyncio bridge"]
+  node_base_async_ioloop["BaseAsyncIOLoop<br/>[asyncio.py]"]
+  node_selector_thread["SelectorThread<br/>[asyncio.py]"]
+  node_thread_selector_loop["AddThreadSelectorEventLoop<br/>[asyncio.py]"]
+end
+
+subgraph group_stream["Byte streams"]
+  node_base_io_stream["BaseIOStream<br/>[iostream.py]"]
+  node_stream_buffer["_StreamBuffer<br/>[iostream.py]"]
+  node_io_stream["IOStream<br/>[iostream.py]"]
+  node_ssl_io_stream["SSLIOStream<br/>[iostream.py]"]
+end
+
+subgraph group_http["HTTP/1.1 server"]
+  node_http_server{{"HTTPServer<br/>[httpserver.py]"}}
+  node_http1_conn["HTTP1Connection<br/>[http1connection.py]"]
+  node_http1_params["HTTP1ConnectionParameters<br/>[http1connection.py]"]
+  node_http1_server_conn["HTTP1ServerConnection<br/>[http1connection.py]"]
+  node_headers_class["HTTPHeaders<br/>[httputil.py]"]
+end
+
+subgraph group_web["Application layer"]
+  node_application{{"Application<br/>[web.py]"}}
+  node_request_handler["RequestHandler<br/>[web.py]"]
+  node_execute_step["RequestHandler._execute<br/>[web.py]"]
+  node_app_router["_ApplicationRouter<br/>[web.py]"]
+  node_rule_router["RuleRouter<br/>[routing.py]"]
+end
+
+subgraph group_ws["WebSocket"]
+  node_ws_handler["WebSocketHandler<br/>[websocket.py]"]
+  node_ws_protocol13["WebSocketProtocol13<br/>[websocket.py]"]
+  node_ws_mask["websocket_mask<br/>[speedups.c]"]
+  node_ws_params["_WebSocketParams<br/>[websocket.py]"]
+end
+
+subgraph group_coro["Coroutines"]
+  node_gen_coroutine["gen.coroutine<br/>[gen.py]"]
+  node_runner["Runner<br/>[gen.py]"]
+  node_convert_yielded["convert_yielded<br/>[gen.py]"]
+  node_concurrent_future["concurrent.Future<br/>[concurrent.py]"]
+end
+
+subgraph group_util["Networking utilities"]
+  node_tcp_server["TCPServer<br/>[tcpserver.py]"]
+  node_bind_sockets["bind_sockets<br/>[netutil.py]"]
+  node_accept_handler["add_accept_handler<br/>[netutil.py]"]
+end
+
+node_application -->|"router"| node_app_router
+node_app_router -->|"extends"| node_rule_router
+node_rule_router -->|"target delegate"| node_request_handler
+node_request_handler -->|"called per request"| node_execute_step
+node_execute_step -->|"writes the response"| node_http1_conn
+node_http_server -->|"extends"| node_tcp_server
+node_http_server -->|"builds params"| node_http1_params
+node_http_server -->|"handle_stream"| node_http1_server_conn
+node_http_server -->|"listening sockets"| node_bind_sockets
+node_tcp_server -->|"bind"| node_bind_sockets
+node_tcp_server -->|"listen"| node_accept_handler
+node_tcp_server -->|"handle_stream creates"| node_io_stream
+node_accept_handler -->|"add_handler"| node_ioloop_class
+node_http1_server_conn -->|"wraps stream"| node_http1_conn
+node_http1_server_conn -->|"start_request"| node_request_handler
+node_http1_conn -->|"reads limits"| node_http1_params
+node_http1_conn -->|"HTTPHeaders.parse"| node_headers_class
+node_http1_conn -->|"read_bytes"| node_io_stream
+node_base_io_stream -->|"buffers"| node_stream_buffer
+node_base_io_stream -->|"_add_io_state"| node_ioloop_class
+node_io_stream -->|"extends"| node_base_io_stream
+node_io_stream -->|"add_handler fd"| node_ioloop_class
+node_ssl_io_stream -->|"extends"| node_io_stream
+node_ioloop_class -->|"configurable default"| node_base_async_ioloop
+node_ioloop_class -->|"READ / WRITE"| node_epoll_constants
+node_ioloop_class -->|"run_sync"| node_run_sync
+node_ioloop_class -->|"strong refs"| node_pending_tasks
+node_base_async_ioloop -->|"selector_loop"| node_selector_thread
+node_base_async_ioloop -.->|"Proactor only"| node_thread_selector_loop
+node_thread_selector_loop -->|"wraps"| node_selector_thread
+node_periodic_callback -->|"add_timeout"| node_ioloop_class
+node_gen_coroutine -->|"builds"| node_runner
+node_runner -->|"handle_yield"| node_convert_yielded
+node_convert_yielded -->|"returns Future"| node_concurrent_future
+node_gen_coroutine -->|"add_future"| node_ioloop_class
+node_ws_handler -->|"extends"| node_request_handler
+node_ws_handler -->|"get_websocket_protocol"| node_ws_protocol13
+node_ws_protocol13 -->|"limits"| node_ws_params
+node_ws_protocol13 -->|"unmask"| node_ws_mask
+node_ws_protocol13 -->|"stream"| node_io_stream
+node_ws_protocol13 -->|"on_message"| node_ws_handler
+node_ws_protocol13 -.->|"detaches stream"| node_http1_conn
+
+click node_ioloop_class "https://github.com/tornadoweb/tornado/blob/master/tornado/ioloop.py"
+click node_epoll_constants "https://github.com/tornadoweb/tornado/blob/master/tornado/ioloop.py"
+click node_run_sync "https://github.com/tornadoweb/tornado/blob/master/tornado/ioloop.py"
+click node_periodic_callback "https://github.com/tornadoweb/tornado/blob/master/tornado/ioloop.py"
+click node_pending_tasks "https://github.com/tornadoweb/tornado/blob/master/tornado/ioloop.py"
+click node_base_async_ioloop "https://github.com/tornadoweb/tornado/blob/master/tornado/platform/asyncio.py"
+click node_selector_thread "https://github.com/tornadoweb/tornado/blob/master/tornado/platform/asyncio.py"
+click node_thread_selector_loop "https://github.com/tornadoweb/tornado/blob/master/tornado/platform/asyncio.py"
+click node_base_io_stream "https://github.com/tornadoweb/tornado/blob/master/tornado/iostream.py"
+click node_stream_buffer "https://github.com/tornadoweb/tornado/blob/master/tornado/iostream.py"
+click node_io_stream "https://github.com/tornadoweb/tornado/blob/master/tornado/iostream.py"
+click node_ssl_io_stream "https://github.com/tornadoweb/tornado/blob/master/tornado/iostream.py"
+click node_http_server "https://github.com/tornadoweb/tornado/blob/master/tornado/httpserver.py"
+click node_http1_conn "https://github.com/tornadoweb/tornado/blob/master/tornado/http1connection.py"
+click node_http1_params "https://github.com/tornadoweb/tornado/blob/master/tornado/http1connection.py"
+click node_http1_server_conn "https://github.com/tornadoweb/tornado/blob/master/tornado/http1connection.py"
+click node_headers_class "https://github.com/tornadoweb/tornado/blob/master/tornado/httputil.py"
+click node_application "https://github.com/tornadoweb/tornado/blob/master/tornado/web.py"
+click node_request_handler "https://github.com/tornadoweb/tornado/blob/master/tornado/web.py"
+click node_execute_step "https://github.com/tornadoweb/tornado/blob/master/tornado/web.py"
+click node_app_router "https://github.com/tornadoweb/tornado/blob/master/tornado/web.py"
+click node_rule_router "https://github.com/tornadoweb/tornado/blob/master/tornado/routing.py"
+click node_ws_handler "https://github.com/tornadoweb/tornado/blob/master/tornado/websocket.py"
+click node_ws_protocol13 "https://github.com/tornadoweb/tornado/blob/master/tornado/websocket.py"
+click node_ws_mask "https://github.com/tornadoweb/tornado/blob/master/tornado/speedups.c"
+click node_ws_params "https://github.com/tornadoweb/tornado/blob/master/tornado/websocket.py"
+click node_gen_coroutine "https://github.com/tornadoweb/tornado/blob/master/tornado/gen.py"
+click node_runner "https://github.com/tornadoweb/tornado/blob/master/tornado/gen.py"
+click node_convert_yielded "https://github.com/tornadoweb/tornado/blob/master/tornado/gen.py"
+click node_concurrent_future "https://github.com/tornadoweb/tornado/blob/master/tornado/concurrent.py"
+click node_tcp_server "https://github.com/tornadoweb/tornado/blob/master/tornado/tcpserver.py"
+click node_bind_sockets "https://github.com/tornadoweb/tornado/blob/master/tornado/netutil.py"
+click node_accept_handler "https://github.com/tornadoweb/tornado/blob/master/tornado/netutil.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_ioloop_class,node_epoll_constants,node_run_sync,node_periodic_callback,node_pending_tasks,node_gen_coroutine,node_runner,node_convert_yielded,node_concurrent_future toneBlue
+class node_base_async_ioloop,node_selector_thread,node_thread_selector_loop,node_tcp_server,node_bind_sockets,node_accept_handler toneAmber
+class node_base_io_stream,node_stream_buffer,node_io_stream,node_ssl_io_stream toneMint
+class node_http_server,node_http1_conn,node_http1_params,node_http1_server_conn,node_headers_class toneRose
+class node_application,node_request_handler,node_execute_step,node_app_router,node_rule_router toneIndigo
+class node_ws_handler,node_ws_protocol13,node_ws_mask,node_ws_params toneTeal
