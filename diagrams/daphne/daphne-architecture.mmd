@@ -1,0 +1,147 @@
+flowchart TD
+
+subgraph group_cli["CLI and Django command"]
+  node_cli_run{{"CommandLineInterface.run<br/>[cli.py]"}}
+  node_cli_args["argparse defaults<br/>[cli.py]"]
+  node_app_import["load_asgi_app<br/>[cli.py]"]
+  node_guarantee_callable["guarantee_single_callable<br/>[cli.py]"]
+  node_runserver_cmd["runserver.Command<br/>[runserver.py]"]
+  node_app_config["DaphneConfig.ready<br/>[apps.py]"]
+  node_install_check["check_daphne_installed<br/>[checks.py]"]
+end
+
+subgraph group_boot["Reactor bootstrap"]
+  node_reactor_install{{"asyncioreactor.install<br/>[server.py]"}}
+  node_asgi_threads["ASGI_THREADS executor<br/>[server.py]"]
+end
+
+subgraph group_core["Server loop"]
+  node_server_init["Server.__init__<br/>[server.py]"]
+  node_server_run["Server.run<br/>[server.py]"]
+  node_create_app["create_application<br/>[server.py]"]
+  node_server_reply["Server.handle_reply<br/>[server.py]"]
+  node_app_checker["application_checker<br/>[server.py]"]
+  node_timeout_checker["timeout_checker<br/>[server.py]"]
+  node_kill_apps["kill_all_applications<br/>[server.py]"]
+end
+
+subgraph group_http["HTTP protocol"]
+  node_http_factory["HTTPFactory<br/>[http_protocol.py]"]
+  node_web_request["WebRequest.process<br/>[http_protocol.py]"]
+  node_http_body["body chunk queue<br/>[http_protocol.py]"]
+  node_upgrade["WebSocket handoff<br/>[http_protocol.py]"]
+  node_http_reply["WebRequest.handle_reply<br/>[http_protocol.py]"]
+  node_alpn["acceptableProtocols<br/>[http_protocol.py]"]
+end
+
+subgraph group_ws["WebSocket protocol"]
+  node_ws_connect["WebSocketProtocol.onConnect<br/>[ws_protocol.py]"]
+  node_handshake["handshake_deferred<br/>[ws_protocol.py]"]
+  node_ws_message["onMessage<br/>[ws_protocol.py]"]
+  node_ws_reply["WebSocketProtocol.handle_reply<br/>[ws_protocol.py]"]
+  node_ws_timeouts["check_timeouts<br/>[ws_protocol.py]"]
+end
+
+subgraph group_util["Utilities and logging"]
+  node_header_re["HEADER_NAME_RE<br/>[utils.py]"]
+  node_xff["parse_x_forwarded_for<br/>[utils.py]"]
+  node_access_gen["AccessLogGenerator<br/>[access.py]"]
+  node_endpoint_build["build_endpoint_description_strings<br/>[endpoints.py]"]
+  node_fd_parser["fd endpoint parser<br/>[fd_endpoint.py]"]
+end
+
+subgraph group_tests["Test harness"]
+  node_daphne_case["DaphneTestCase<br/>[http_base.py]"]
+  node_daphne_process["DaphneProcess<br/>[testing.py]"]
+end
+
+node_cli_run -->|"parses"| node_cli_args
+node_cli_run -->|"loads"| node_app_import
+node_app_import -->|"result"| node_guarantee_callable
+node_cli_run -->|"bind options"| node_endpoint_build
+node_cli_run -->|"constructs"| node_server_init
+node_runserver_cmd -->|"server_cls"| node_server_init
+node_runserver_cmd -->|"system checks"| node_install_check
+node_app_config -->|"ready"| node_install_check
+node_app_config -->|"imports early"| node_reactor_install
+node_asgi_threads -->|"default executor"| node_reactor_install
+node_reactor_install -->|"one reactor"| node_server_run
+node_endpoint_build -->|"endpoint strings"| node_server_run
+node_fd_parser -.->|"fd:fileno"| node_endpoint_build
+node_server_init -->|"state"| node_server_run
+node_server_run -->|"builds"| node_http_factory
+node_server_run -->|"every 1s"| node_app_checker
+node_server_run -->|"every 2s"| node_timeout_checker
+node_server_run -->|"shutdown trigger"| node_kill_apps
+node_http_factory -->|"requestFactory"| node_web_request
+node_http_factory -->|"negotiation"| node_alpn
+node_web_request -->|"names"| node_header_re
+node_web_request -.->|"proxy headers"| node_xff
+node_web_request -->|"scope"| node_create_app
+node_web_request -->|"buffer reads"| node_http_body
+node_web_request -->|"Upgrade header"| node_upgrade
+node_http_body -->|"queue put"| node_create_app
+node_upgrade -->|"transport swap"| node_ws_connect
+node_ws_connect -->|"scope"| node_create_app
+node_ws_connect -->|"defers reply"| node_handshake
+node_ws_reply -->|"accept or reject"| node_handshake
+node_ws_timeouts -->|"handshake deadline"| node_handshake
+node_ws_message -->|"websocket.receive"| node_create_app
+node_create_app -->|"send"| node_server_reply
+node_server_reply -->|"http messages"| node_http_reply
+node_server_reply -->|"websocket messages"| node_ws_reply
+node_http_reply -->|"writes body"| node_web_request
+node_app_checker -->|"cancels late"| node_create_app
+node_kill_apps -->|"cancels all"| node_create_app
+node_access_gen -->|"action_logger"| node_server_init
+node_daphne_case -->|"spawns"| node_daphne_process
+node_daphne_process -->|"Server&#40;...&#41;"| node_server_init
+
+click node_cli_run "https://github.com/django/daphne/blob/main/daphne/cli.py"
+click node_cli_args "https://github.com/django/daphne/blob/main/daphne/cli.py"
+click node_app_import "https://github.com/django/daphne/blob/main/daphne/cli.py"
+click node_guarantee_callable "https://github.com/django/daphne/blob/main/daphne/cli.py"
+click node_runserver_cmd "https://github.com/django/daphne/blob/main/daphne/management/commands/runserver.py"
+click node_app_config "https://github.com/django/daphne/blob/main/daphne/apps.py"
+click node_install_check "https://github.com/django/daphne/blob/main/daphne/checks.py"
+click node_reactor_install "https://github.com/django/daphne/blob/main/daphne/server.py"
+click node_asgi_threads "https://github.com/django/daphne/blob/main/daphne/server.py"
+click node_server_init "https://github.com/django/daphne/blob/main/daphne/server.py"
+click node_server_run "https://github.com/django/daphne/blob/main/daphne/server.py"
+click node_create_app "https://github.com/django/daphne/blob/main/daphne/server.py"
+click node_server_reply "https://github.com/django/daphne/blob/main/daphne/server.py"
+click node_app_checker "https://github.com/django/daphne/blob/main/daphne/server.py"
+click node_timeout_checker "https://github.com/django/daphne/blob/main/daphne/server.py"
+click node_kill_apps "https://github.com/django/daphne/blob/main/daphne/server.py"
+click node_http_factory "https://github.com/django/daphne/blob/main/daphne/http_protocol.py"
+click node_web_request "https://github.com/django/daphne/blob/main/daphne/http_protocol.py"
+click node_http_body "https://github.com/django/daphne/blob/main/daphne/http_protocol.py"
+click node_upgrade "https://github.com/django/daphne/blob/main/daphne/http_protocol.py"
+click node_http_reply "https://github.com/django/daphne/blob/main/daphne/http_protocol.py"
+click node_alpn "https://github.com/django/daphne/blob/main/daphne/http_protocol.py"
+click node_ws_connect "https://github.com/django/daphne/blob/main/daphne/ws_protocol.py"
+click node_handshake "https://github.com/django/daphne/blob/main/daphne/ws_protocol.py"
+click node_ws_message "https://github.com/django/daphne/blob/main/daphne/ws_protocol.py"
+click node_ws_reply "https://github.com/django/daphne/blob/main/daphne/ws_protocol.py"
+click node_ws_timeouts "https://github.com/django/daphne/blob/main/daphne/ws_protocol.py"
+click node_header_re "https://github.com/django/daphne/blob/main/daphne/utils.py"
+click node_xff "https://github.com/django/daphne/blob/main/daphne/utils.py"
+click node_access_gen "https://github.com/django/daphne/blob/main/daphne/access.py"
+click node_endpoint_build "https://github.com/django/daphne/blob/main/daphne/endpoints.py"
+click node_fd_parser "https://github.com/django/daphne/blob/main/daphne/twisted/plugins/fd_endpoint.py"
+click node_daphne_case "https://github.com/django/daphne/blob/main/tests/http_base.py"
+click node_daphne_process "https://github.com/django/daphne/blob/main/daphne/testing.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cli_run,node_cli_args,node_app_import,node_guarantee_callable,node_runserver_cmd,node_app_config,node_install_check,node_daphne_case,node_daphne_process toneBlue
+class node_reactor_install,node_asgi_threads toneAmber
+class node_server_init,node_server_run,node_create_app,node_server_reply,node_app_checker,node_timeout_checker,node_kill_apps toneMint
+class node_http_factory,node_web_request,node_http_body,node_upgrade,node_http_reply,node_alpn toneRose
+class node_ws_connect,node_handshake,node_ws_message,node_ws_reply,node_ws_timeouts toneIndigo
+class node_header_re,node_xff,node_access_gen,node_endpoint_build,node_fd_parser toneTeal
