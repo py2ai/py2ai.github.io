@@ -1,0 +1,144 @@
+flowchart TD
+
+subgraph group_master["Master process"]
+  node_application["Application<br/>entry point"]
+  node_arbiter["Arbiter<br/>master loop"]
+  node_signal_queue["Signal queue<br/>no logging handler"]
+  node_worker_tmp["WorkerTmp<br/>heartbeat file"]
+  node_pidfile["Pidfile<br/>one instance guard"]
+  node_reloader["Reloader<br/>dev only watchers"]
+  node_settings["Settings<br/>option table"]
+end
+
+subgraph group_sockets["Listening sockets"]
+  node_create_sockets["create_sockets<br/>listener factory"]
+  node_socket_types["TCPSocket<br/>reuseaddr and backlog"]
+  node_systemd_fds["systemd fds<br/>inherited listeners"]
+end
+
+subgraph group_workers["Worker processes"]
+  node_worker_base["Worker<br/>process base class"]
+  node_sync_worker["SyncWorker<br/>blocking serve"]
+  node_thread_worker["ThreadWorker<br/>selector plus pool"]
+  node_asgi_worker["ASGIWorker<br/>asyncio loop"]
+  node_gevent_worker["GeventWorker<br/>greenlet hub"]
+end
+
+subgraph group_http["HTTP parsing"]
+  node_request_parser["RequestParser<br/>message iterator"]
+  node_request_message["Request<br/>RFC 9112 checks"]
+  node_body_readers["Body readers<br/>chunked and length"]
+  node_unreader["Unreader<br/>pushback buffer"]
+  node_uwsgi_message["uWSGI message<br/>nginx binary protocol"]
+end
+
+subgraph group_wsgi["WSGI layer"]
+  node_create_environ["create<br/>environ builder"]
+  node_response["Response<br/>header writer"]
+end
+
+subgraph group_async["Async and protocol add-ons"]
+  node_asgi_protocol["ASGIProtocol<br/>per-connection state"]
+  node_asgi_lifespan["Lifespan<br/>startup and shutdown"]
+  node_websocket["WebSocket<br/>frame codec"]
+  node_http2_connection["HTTP2 connection<br/>multiplexed streams"]
+  node_http2_negotiation["h2 negotiation<br/>ALPN and h2c"]
+end
+
+subgraph group_dirty["Dirty arbiters"]
+  node_dirty_arbiter["DirtyArbiter<br/>second master"]
+  node_dirty_protocol["TLV protocol<br/>length prefixed frames"]
+  node_dirty_client["DirtyClient<br/>unix socket calls"]
+  node_dirty_stash["Stash<br/>shared tables"]
+end
+
+subgraph group_control["Control socket"]
+  node_ctl_server["ControlSocketServer<br/>thread per command"]
+  node_ctl_cli["ctl cli<br/>operator commands"]
+end
+
+node_application -->|"run&#40;&#41;"| node_arbiter
+node_arbiter -->|"signal"| node_signal_queue
+node_arbiter -->|"setup"| node_settings
+node_arbiter -->|"start"| node_create_sockets
+node_arbiter -->|"LISTEN_FDS"| node_systemd_fds
+node_create_sockets -->|"instantiate"| node_socket_types
+node_arbiter -->|"fork"| node_worker_base
+node_arbiter -->|"murder_workers"| node_worker_tmp
+node_arbiter -->|"create"| node_pidfile
+node_arbiter -->|"fork"| node_dirty_arbiter
+node_arbiter -->|"start thread"| node_ctl_server
+node_worker_base -->|"subclass"| node_sync_worker
+node_worker_base -->|"subclass"| node_thread_worker
+node_worker_base -->|"subclass"| node_asgi_worker
+node_worker_base -->|"subclass"| node_gevent_worker
+node_worker_base -->|"reload on"| node_reloader
+node_sync_worker -->|"accept"| node_request_parser
+node_thread_worker -->|"readable"| node_request_parser
+node_asgi_worker -->|"create"| node_asgi_protocol
+node_request_parser -->|"next&#40;parser&#41;"| node_request_message
+node_request_parser -->|"buffers"| node_unreader
+node_request_message -->|"framing"| node_body_readers
+node_request_message -->|"headers"| node_create_environ
+node_request_message -->|"binary"| node_uwsgi_message
+node_create_environ -->|"returns pair"| node_response
+node_response -->|"write"| node_sync_worker
+node_asgi_protocol -->|"scope"| node_asgi_lifespan
+node_asgi_protocol -->|"upgrade"| node_websocket
+node_asgi_protocol -->|"h2 streams"| node_http2_connection
+node_http2_connection -->|"preface"| node_http2_negotiation
+node_thread_worker -->|"h2c"| node_http2_negotiation
+node_dirty_arbiter -->|"frames"| node_dirty_protocol
+node_dirty_arbiter -->|"heartbeat"| node_worker_tmp
+node_dirty_client -->|"encode"| node_dirty_protocol
+node_dirty_client -->|"tables"| node_dirty_stash
+node_ctl_server -->|"commands"| node_ctl_cli
+node_settings -->|"timeout/2"| node_worker_base
+
+click node_application "https://github.com/benoitc/gunicorn/blob/master/gunicorn/app/base.py"
+click node_arbiter "https://github.com/benoitc/gunicorn/blob/master/gunicorn/arbiter.py"
+click node_signal_queue "https://github.com/benoitc/gunicorn/blob/master/gunicorn/arbiter.py"
+click node_worker_tmp "https://github.com/benoitc/gunicorn/blob/master/gunicorn/workers/workertmp.py"
+click node_pidfile "https://github.com/benoitc/gunicorn/blob/master/gunicorn/pidfile.py"
+click node_reloader "https://github.com/benoitc/gunicorn/blob/master/gunicorn/reloader.py"
+click node_settings "https://github.com/benoitc/gunicorn/blob/master/gunicorn/config.py"
+click node_create_sockets "https://github.com/benoitc/gunicorn/blob/master/gunicorn/sock.py"
+click node_socket_types "https://github.com/benoitc/gunicorn/blob/master/gunicorn/sock.py"
+click node_systemd_fds "https://github.com/benoitc/gunicorn/blob/master/gunicorn/systemd.py"
+click node_worker_base "https://github.com/benoitc/gunicorn/blob/master/gunicorn/workers/base.py"
+click node_sync_worker "https://github.com/benoitc/gunicorn/blob/master/gunicorn/workers/sync.py"
+click node_thread_worker "https://github.com/benoitc/gunicorn/blob/master/gunicorn/workers/gthread.py"
+click node_asgi_worker "https://github.com/benoitc/gunicorn/blob/master/gunicorn/workers/gasgi.py"
+click node_gevent_worker "https://github.com/benoitc/gunicorn/blob/master/gunicorn/workers/ggevent.py"
+click node_request_parser "https://github.com/benoitc/gunicorn/blob/master/gunicorn/http/parser.py"
+click node_request_message "https://github.com/benoitc/gunicorn/blob/master/gunicorn/http/message.py"
+click node_body_readers "https://github.com/benoitc/gunicorn/blob/master/gunicorn/http/body.py"
+click node_unreader "https://github.com/benoitc/gunicorn/blob/master/gunicorn/http/unreader.py"
+click node_uwsgi_message "https://github.com/benoitc/gunicorn/blob/master/gunicorn/uwsgi/message.py"
+click node_create_environ "https://github.com/benoitc/gunicorn/blob/master/gunicorn/http/wsgi.py"
+click node_response "https://github.com/benoitc/gunicorn/blob/master/gunicorn/http/wsgi.py"
+click node_asgi_protocol "https://github.com/benoitc/gunicorn/blob/master/gunicorn/asgi/protocol.py"
+click node_asgi_lifespan "https://github.com/benoitc/gunicorn/blob/master/gunicorn/asgi/lifespan.py"
+click node_websocket "https://github.com/benoitc/gunicorn/blob/master/gunicorn/asgi/websocket.py"
+click node_http2_connection "https://github.com/benoitc/gunicorn/blob/master/gunicorn/http2/connection.py"
+click node_http2_negotiation "https://github.com/benoitc/gunicorn/blob/master/gunicorn/http2/negotiation.py"
+click node_dirty_arbiter "https://github.com/benoitc/gunicorn/blob/master/gunicorn/dirty/arbiter.py"
+click node_dirty_protocol "https://github.com/benoitc/gunicorn/blob/master/gunicorn/dirty/protocol.py"
+click node_dirty_client "https://github.com/benoitc/gunicorn/blob/master/gunicorn/dirty/client.py"
+click node_dirty_stash "https://github.com/benoitc/gunicorn/blob/master/gunicorn/dirty/stash.py"
+click node_ctl_server "https://github.com/benoitc/gunicorn/blob/master/gunicorn/ctl/server.py"
+click node_ctl_cli "https://github.com/benoitc/gunicorn/blob/master/gunicorn/ctl/cli.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_application,node_arbiter,node_signal_queue,node_worker_tmp,node_pidfile,node_reloader,node_settings,node_dirty_arbiter,node_dirty_protocol,node_dirty_client,node_dirty_stash toneBlue
+class node_create_sockets,node_socket_types,node_systemd_fds,node_ctl_server,node_ctl_cli toneAmber
+class node_worker_base,node_sync_worker,node_thread_worker,node_asgi_worker,node_gevent_worker toneMint
+class node_request_parser,node_request_message,node_body_readers,node_unreader,node_uwsgi_message toneRose
+class node_create_environ,node_response toneIndigo
+class node_asgi_protocol,node_asgi_lifespan,node_websocket,node_http2_connection,node_http2_negotiation toneTeal
