@@ -1,0 +1,139 @@
+flowchart TD
+
+subgraph group_entry["Server entry"]
+  node_wsgi_server["wsgi.Server<br/>WSGI front end"]
+  node_httpserver["HTTPServer<br/>socket owner"]
+  node_prepare["prepare<br/>bind and listen"]
+  node_serve["serve<br/>manager loop"]
+  node_stop["stop<br/>graceful shutdown"]
+end
+
+subgraph group_accept["Accept loop"]
+  node_connmanager["ConnectionManager<br/>selector loop"]
+  node_selector["_ThreadsafeSelector<br/>locked selector"]
+  node_accept["_from_server_socket<br/>accept path"]
+  node_expire["_expire<br/>idle reaper"]
+end
+
+subgraph group_keepalive["Keep-alive bookkeeping"]
+  node_put["put<br/>park a connection"]
+  node_can_keepalive["can_add_keepalive_connection<br/>cap check"]
+  node_has_data["StreamReader.has_data<br/>buffered bytes"]
+end
+
+subgraph group_pool["Worker pool"]
+  node_threadpool["ThreadPool<br/>bounded queue"]
+  node_worker["WorkerThread<br/>request loop"]
+  node_grow["grow<br/>spawn"]
+  node_shrink["shrink<br/>retire"]
+  node_pool_stop["ThreadPool.stop<br/>join with deadline"]
+end
+
+subgraph group_http["Request and response"]
+  node_httpconn["HTTPConnection<br/>socket plus streams"]
+  node_communicate["communicate<br/>one request"]
+  node_request["HTTPRequest<br/>request state"]
+  node_send_headers["send_headers<br/>wire format"]
+  node_gateway["Gateway_10<br/>environ builder"]
+end
+
+subgraph group_parse["Request parsing"]
+  node_parse_request["parse_request<br/>two stages"]
+  node_read_request_line["read_request_line<br/>bytes split"]
+  node_sizecheck["SizeCheckWrapper<br/>byte counter"]
+end
+
+subgraph group_io["Socket streams"]
+  node_makefile["MakeFile<br/>factory"]
+  node_streamreader["StreamReader<br/>buffered input"]
+  node_streamwriter["StreamWriter<br/>buffered output"]
+end
+
+subgraph group_tls["TLS adapter"]
+  node_ssl_adapter["BuiltinSSLAdapter<br/>TLS wrap"]
+end
+
+node_wsgi_server -->|"subclass"| node_httpserver
+node_httpserver -->|"start&#40;&#41;"| node_prepare
+node_prepare -->|"requests.start&#40;&#41;"| node_threadpool
+node_prepare -->|"new manager"| node_connmanager
+node_prepare -->|"then serve"| node_serve
+node_serve -->|"run&#40;0.5&#41;"| node_connmanager
+node_stop -->|"stop&#40;&#41;"| node_connmanager
+node_stop -->|"join"| node_pool_stop
+node_connmanager -->|"owns"| node_selector
+node_selector -->|"server fd ready"| node_accept
+node_accept -->|"if configured"| node_ssl_adapter
+node_accept -->|"ConnectionClass"| node_httpconn
+node_connmanager -->|"every interval"| node_expire
+node_connmanager -->|"no, workers call it"| node_put
+node_expire -->|"close idle"| node_httpconn
+node_put -->|"buffered?"| node_has_data
+node_put -->|"register"| node_selector
+node_put -->|"re-queue"| node_threadpool
+node_httpconn -->|"cap check"| node_can_keepalive
+node_can_keepalive -->|"count"| node_selector
+node_connmanager -->|"process_conn&#40;&#41;"| node_threadpool
+node_threadpool -->|"queue"| node_worker
+node_threadpool -->|"start&#40;&#41;"| node_grow
+node_threadpool -->|"shrink&#40;&#41;"| node_shrink
+node_pool_stop -->|"sentinel"| node_worker
+node_worker -->|"communicate&#40;&#41;"| node_httpconn
+node_worker -->|"put_conn&#40;&#41;"| node_threadpool
+node_httpconn -->|"rfile / wfile"| node_makefile
+node_makefile -->|"'r' in mode"| node_streamreader
+node_makefile -->|"else"| node_streamwriter
+node_httpconn -->|"RequestHandlerClass"| node_request
+node_request -->|"parse"| node_parse_request
+node_parse_request -->|"wrap rfile"| node_sizecheck
+node_parse_request -->|"stage one"| node_read_request_line
+node_request -->|"respond&#40;&#41;"| node_send_headers
+node_send_headers -->|"status line"| node_streamwriter
+node_request -->|"respond&#40;&#41;"| node_gateway
+node_gateway -->|"wsgi_app"| node_wsgi_server
+node_gateway -->|"write&#40;&#41;"| node_streamwriter
+node_read_request_line -->|"readline"| node_streamreader
+
+click node_wsgi_server "https://github.com/cherrypy/cheroot/blob/main/cheroot/wsgi.py"
+click node_httpserver "https://github.com/cherrypy/cheroot/blob/main/cheroot/server.py"
+click node_prepare "https://github.com/cherrypy/cheroot/blob/main/cheroot/server.py"
+click node_serve "https://github.com/cherrypy/cheroot/blob/main/cheroot/server.py"
+click node_stop "https://github.com/cherrypy/cheroot/blob/main/cheroot/server.py"
+click node_connmanager "https://github.com/cherrypy/cheroot/blob/main/cheroot/connections.py"
+click node_selector "https://github.com/cherrypy/cheroot/blob/main/cheroot/connections.py"
+click node_accept "https://github.com/cherrypy/cheroot/blob/main/cheroot/connections.py"
+click node_expire "https://github.com/cherrypy/cheroot/blob/main/cheroot/connections.py"
+click node_put "https://github.com/cherrypy/cheroot/blob/main/cheroot/connections.py"
+click node_can_keepalive "https://github.com/cherrypy/cheroot/blob/main/cheroot/connections.py"
+click node_has_data "https://github.com/cherrypy/cheroot/blob/main/cheroot/makefile.py"
+click node_threadpool "https://github.com/cherrypy/cheroot/blob/main/cheroot/workers/threadpool.py"
+click node_worker "https://github.com/cherrypy/cheroot/blob/main/cheroot/workers/threadpool.py"
+click node_grow "https://github.com/cherrypy/cheroot/blob/main/cheroot/workers/threadpool.py"
+click node_shrink "https://github.com/cherrypy/cheroot/blob/main/cheroot/workers/threadpool.py"
+click node_pool_stop "https://github.com/cherrypy/cheroot/blob/main/cheroot/workers/threadpool.py"
+click node_httpconn "https://github.com/cherrypy/cheroot/blob/main/cheroot/server.py"
+click node_communicate "https://github.com/cherrypy/cheroot/blob/main/cheroot/server.py"
+click node_request "https://github.com/cherrypy/cheroot/blob/main/cheroot/server.py"
+click node_send_headers "https://github.com/cherrypy/cheroot/blob/main/cheroot/server.py"
+click node_gateway "https://github.com/cherrypy/cheroot/blob/main/cheroot/wsgi.py"
+click node_parse_request "https://github.com/cherrypy/cheroot/blob/main/cheroot/server.py"
+click node_read_request_line "https://github.com/cherrypy/cheroot/blob/main/cheroot/server.py"
+click node_sizecheck "https://github.com/cherrypy/cheroot/blob/main/cheroot/server.py"
+click node_makefile "https://github.com/cherrypy/cheroot/blob/main/cheroot/makefile.py"
+click node_streamreader "https://github.com/cherrypy/cheroot/blob/main/cheroot/makefile.py"
+click node_streamwriter "https://github.com/cherrypy/cheroot/blob/main/cheroot/makefile.py"
+click node_ssl_adapter "https://github.com/cherrypy/cheroot/blob/main/cheroot/ssl/builtin.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_wsgi_server,node_httpserver,node_prepare,node_serve,node_stop,node_makefile,node_streamreader,node_streamwriter toneBlue
+class node_connmanager,node_selector,node_accept,node_expire,node_ssl_adapter toneAmber
+class node_put,node_can_keepalive,node_has_data toneMint
+class node_threadpool,node_worker,node_grow,node_shrink,node_pool_stop toneRose
+class node_httpconn,node_communicate,node_request,node_send_headers,node_gateway toneIndigo
+class node_parse_request,node_read_request_line,node_sizecheck toneTeal
