@@ -1,0 +1,135 @@
+flowchart TD
+
+subgraph group_api["REST control plane"]
+  node_flow_controller["Flow controller<br/>Micronaut controller"]
+  node_execution_controller["ExecutionController<br/>REST surface, 3584 lines"]
+end
+
+subgraph group_model["Declarative flow model"]
+  node_flow_parsing["FlowParsingService<br/>YAML parser"]
+  node_flow_model["Flow model<br/>Jackson databind"]
+  node_flow_with_source["FlowWithSource<br/>source-carrying flow"]
+  node_task_base["Task base type<br/>abstract class"]
+  node_flowable_task{{"FlowableTask<br/>scheduling contract"}}
+  node_task_run["TaskRun<br/>attempt record"]
+  node_next_task_run["NextTaskRun<br/>value pair"]
+  node_state_type["State.Type<br/>18 states"]
+end
+
+subgraph group_engine["Executor engine"]
+  node_default_executor{{"DefaultExecutor<br/>queue fan-in"}}
+  node_executor_core["ExecutorCore<br/>stateless stepper"]
+  node_executor_service{{"ExecutorService<br/>state machine"}}
+  node_executor_context["ExecutorContext<br/>step accumulator"]
+  node_flowable_resolver{{"FlowableUtils<br/>next-task resolver"}}
+  node_execution_state_store["ExecutionStateStore<br/>lock seam"]
+end
+
+subgraph group_queues["Message queues"]
+  node_queue_contract["QueueInterface<br/>queue contract"]
+  node_dispatch_queue["DispatchQueueInterface<br/>fan-out queue"]
+  node_broadcast_queue["BroadcastQueueInterface"]
+  node_queue_service["QueueService<br/>serializer and threads"]
+  node_vnodes["VNodes<br/>murmur3 partitioner"]
+end
+
+subgraph group_workers["Worker fleet"]
+  node_worker_contract["Worker<br/>[Worker.java]"]
+  node_worker_task["WorkerTask<br/>wire payload"]
+  node_worker_routing["WorkerQueueRouting<br/>routing decision"]
+  node_worker_queues["WorkerQueues<br/>reserved ids"]
+  node_worker_queue_service["WorkerQueueService<br/>routing resolver"]
+end
+
+subgraph group_store["JDBC state store"]
+  node_jdbc_repository[("AbstractJdbcRepository<br/>jOOQ repository")]
+  node_jdbc_tx["JdbcTransactionContext<br/>transaction scope"]
+end
+
+subgraph group_plugins["Plugin runtime"]
+  node_plugin_classloader["PluginClassLoader<br/>child-first loader"]
+  node_plugin_registry["DefaultPluginRegistry<br/>plugin index"]
+  node_plugin_scanner["PluginScanner<br/>jar scanner"]
+end
+
+node_flow_controller -->|"submitted YAML"| node_flow_parsing
+node_execution_controller -->|"create execution"| node_queue_contract
+node_execution_controller -->|"pins a revision"| node_flow_with_source
+node_flow_parsing -->|"binds YAML node"| node_flow_model
+node_flow_parsing -->|"keeps the source"| node_flow_with_source
+node_flow_model -->|"list of tasks"| node_task_base
+node_flow_model -->|"nested flowables"| node_flowable_task
+node_flowable_task -->|"childTasks then nexts"| node_flowable_resolver
+node_flowable_resolver -->|"emits pairs"| node_next_task_run
+node_next_task_run -->|"one run per task"| node_task_run
+node_flowable_resolver -->|"filters terminal runs"| node_state_type
+node_task_run -->|"state history"| node_state_type
+node_default_executor -->|"deserialized message"| node_executor_core
+node_default_executor -->|"nine dispatch queues"| node_dispatch_queue
+node_default_executor -->|"kill queue"| node_broadcast_queue
+node_executor_core -->|"process&#40;&#41;"| node_executor_service
+node_executor_service -->|"next task runs"| node_flowable_resolver
+node_executor_service -->|"accumulates steps"| node_executor_context
+node_executor_core -->|"result of a step"| node_executor_context
+node_executor_core -->|"lock per execution"| node_execution_state_store
+node_execution_state_store -->|"FOR UPDATE"| node_jdbc_tx
+node_jdbc_tx -->|"jOOQ DSLContext"| node_jdbc_repository
+node_executor_service -->|"builds payload"| node_worker_task
+node_executor_service -->|"resolves queue"| node_worker_routing
+node_worker_queue_service -->|"returns routing"| node_worker_routing
+node_worker_routing -->|"default or system id"| node_worker_queues
+node_worker_task -->|"emitted to worker queue"| node_queue_contract
+node_queue_contract -->|"subscriber polls"| node_worker_contract
+node_queue_service -->|"serialize and deserialize"| node_queue_contract
+node_queue_service -->|"computeVNode"| node_vnodes
+node_executor_service -->|"terminal decisions"| node_state_type
+node_executor_service -->|"findTaskByTaskId"| node_flow_model
+node_plugin_scanner -->|"registers bundles"| node_plugin_registry
+node_plugin_registry -->|"creates loaders"| node_plugin_classloader
+node_plugin_classloader -->|"task types"| node_flow_parsing
+
+click node_flow_controller "https://github.com/kestra-io/kestra/blob/develop/webserver/src/main/java/io/kestra/webserver/controllers/api/FlowController.java"
+click node_execution_controller "https://github.com/kestra-io/kestra/blob/develop/webserver/src/main/java/io/kestra/webserver/controllers/api/ExecutionController.java"
+click node_flow_parsing "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/services/FlowParsingService.java"
+click node_flow_model "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/models/flows/Flow.java"
+click node_flow_with_source "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/models/flows/FlowWithSource.java"
+click node_task_base "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/models/tasks/Task.java"
+click node_flowable_task "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/models/tasks/FlowableTask.java"
+click node_task_run "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/models/executions/TaskRun.java"
+click node_next_task_run "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/models/executions/NextTaskRun.java"
+click node_state_type "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/models/flows/State.java"
+click node_default_executor "https://github.com/kestra-io/kestra/blob/develop/executor/src/main/java/io/kestra/executor/DefaultExecutor.java"
+click node_executor_core "https://github.com/kestra-io/kestra/blob/develop/executor/src/main/java/io/kestra/executor/ExecutorCore.java"
+click node_executor_service "https://github.com/kestra-io/kestra/blob/develop/executor/src/main/java/io/kestra/executor/ExecutorService.java"
+click node_executor_context "https://github.com/kestra-io/kestra/blob/develop/executor/src/main/java/io/kestra/executor/ExecutorContext.java"
+click node_flowable_resolver "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/runners/FlowableUtils.java"
+click node_execution_state_store "https://github.com/kestra-io/kestra/blob/develop/executor/src/main/java/io/kestra/executor/ExecutionStateStore.java"
+click node_queue_contract "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/queues/QueueInterface.java"
+click node_dispatch_queue "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/queues/DispatchQueueInterface.java"
+click node_broadcast_queue "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/queues/BroadcastQueueInterface.java"
+click node_queue_service "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/queues/QueueService.java"
+click node_vnodes "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/vnodes/VNodes.java"
+click node_worker_contract "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/runners/Worker.java"
+click node_worker_task "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/runners/WorkerTask.java"
+click node_worker_routing "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/runners/WorkerQueueRouting.java"
+click node_worker_queues "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/worker/WorkerQueues.java"
+click node_worker_queue_service "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/services/WorkerQueueService.java"
+click node_jdbc_repository "https://github.com/kestra-io/kestra/blob/develop/jdbc/src/main/java/io/kestra/jdbc/AbstractJdbcRepository.java"
+click node_jdbc_tx "https://github.com/kestra-io/kestra/blob/develop/jdbc/src/main/java/io/kestra/jdbc/runner/JdbcTransactionContext.java"
+click node_plugin_classloader "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/plugins/PluginClassLoader.java"
+click node_plugin_registry "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/plugins/DefaultPluginRegistry.java"
+click node_plugin_scanner "https://github.com/kestra-io/kestra/blob/develop/core/src/main/java/io/kestra/core/plugins/PluginScanner.java"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_flow_controller,node_execution_controller,node_plugin_classloader,node_plugin_registry,node_plugin_scanner toneBlue
+class node_flow_parsing,node_flow_model,node_flow_with_source,node_task_base,node_flowable_task,node_task_run,node_next_task_run,node_state_type toneAmber
+class node_default_executor,node_executor_core,node_executor_service,node_executor_context,node_flowable_resolver,node_execution_state_store toneMint
+class node_queue_contract,node_dispatch_queue,node_broadcast_queue,node_queue_service,node_vnodes toneRose
+class node_worker_contract,node_worker_task,node_worker_routing,node_worker_queues,node_worker_queue_service toneIndigo
+class node_jdbc_repository,node_jdbc_tx toneTeal
