@@ -1,0 +1,137 @@
+flowchart TD
+
+subgraph group_api["Custom resources"]
+  node_wf["Workflow<br/>custom resource"]
+  node_tmpl["Template<br/>unit of work"]
+  node_node_status["NodeStatus<br/>task record"]
+  node_dag_task["DAGTask<br/>graph node"]
+  node_wf_step["WorkflowStep<br/>ordered step"]
+end
+
+subgraph group_ctl["Controller loop"]
+  node_wfc["WorkflowController<br/>[controller.go]"]
+  node_indexers["newIndexers<br/>cache indexes"]
+  node_pni["processNextItem<br/>queue consumer"]
+  node_operate{{"operate&#40;&#41;<br/>reconcile"}}
+  node_reconcile_template["reconcileTemplate<br/>template entry"]
+  node_exec_tmpl["executeProcessedTemplate<br/>dispatch"]
+  node_pod_recon["podReconciliation<br/>pod sync"]
+  node_persist["persistUpdates<br/>status patch"]
+  node_phase_sm["validTransitions<br/>phase table"]
+end
+
+subgraph group_eng["Task engine"]
+  node_engine["Engine<br/>task walk"]
+  node_engine_exec["Execute<br/>single walk"]
+  node_visit["visit<br/>per task action"]
+  node_exec_task["executeTask<br/>task start"]
+  node_dag_eval{{"DAGEvaluator<br/>depends logic"}}
+  node_pull_order["PullOrder<br/>task order"]
+  node_execute_dag["executeDAG<br/>dag entry"]
+  node_execute_steps["executeSteps<br/>steps entry"]
+end
+
+subgraph group_pod["Pod assembly"]
+  node_pod_builder["podBuilder<br/>pod inputs"]
+  node_pod_build["build<br/>pod spec"]
+  node_init_ctrs["newInitContainers<br/>prepare containers"]
+  node_layout["Layout<br/>pod shape"]
+end
+
+subgraph group_exec["argoexec"]
+  node_plan_for["planFor<br/>stage lists"]
+  node_we["WorkflowExecutor<br/>one task"]
+  node_roles["InitRole and WaitRole<br/>role registry"]
+  node_agent["AgentExecutor<br/>http and plugin"]
+end
+
+subgraph group_art["Artifacts"]
+  node_driver[("NewDriver<br/>artifact back end")]
+  node_artifact_gc["garbageCollectArtifacts<br/>artifact cleanup"]
+end
+
+node_wf -->|"spec.templates"| node_tmpl
+node_wf -->|"status.nodes"| node_node_status
+node_dag_task -->|"template"| node_tmpl
+node_wf_step -->|"template"| node_tmpl
+node_indexers -->|"cache"| node_wfc
+node_wfc -->|"runWorker"| node_pni
+node_pni -->|"operate&#40;&#41;"| node_operate
+node_operate -->|"entrypoint"| node_reconcile_template
+node_reconcile_template -->|"prepared"| node_exec_tmpl
+node_exec_tmpl -->|"dag"| node_execute_dag
+node_exec_tmpl -->|"steps"| node_execute_steps
+node_exec_tmpl -->|"http and plugin"| node_agent
+node_execute_dag -->|"task order"| node_pull_order
+node_pull_order -->|"Execute"| node_engine
+node_execute_steps -->|"step tasks"| node_engine
+node_engine -->|"walk"| node_engine_exec
+node_engine_exec -->|"Evaluate"| node_dag_eval
+node_dag_eval -->|"phase read"| node_node_status
+node_engine_exec -->|"visit"| node_visit
+node_visit -->|"dispatch"| node_exec_task
+node_dag_task -->|"resolved"| node_exec_task
+node_exec_task -->|"createWorkflowPod"| node_pod_builder
+node_pod_builder -->|"build"| node_pod_build
+node_pod_build -->|"init containers"| node_init_ctrs
+node_pod_build -->|"layout"| node_layout
+node_pod_build -->|"init and wait"| node_we
+node_we -->|"selectedPlan"| node_plan_for
+node_plan_for -->|"stage slices"| node_roles
+node_we -->|"load and save"| node_driver
+node_we -->|"task result"| node_node_status
+node_operate -->|"before the walk"| node_pod_recon
+node_pod_recon -->|"Nodes.Set"| node_node_status
+node_operate -->|"markNodePhase"| node_phase_sm
+node_operate -->|"status patch"| node_persist
+node_persist -->|"status write"| node_wf
+node_operate -->|"fulfilled"| node_artifact_gc
+node_artifact_gc -->|"delete"| node_driver
+node_agent -->|"processTask"| node_we
+
+click node_wf "https://github.com/argoproj/argo-workflows/blob/main/pkg/apis/workflow/v1alpha1/workflow_types.go"
+click node_tmpl "https://github.com/argoproj/argo-workflows/blob/main/pkg/apis/workflow/v1alpha1/workflow_types.go"
+click node_node_status "https://github.com/argoproj/argo-workflows/blob/main/pkg/apis/workflow/v1alpha1/workflow_types.go"
+click node_dag_task "https://github.com/argoproj/argo-workflows/blob/main/pkg/apis/workflow/v1alpha1/workflow_types.go"
+click node_wf_step "https://github.com/argoproj/argo-workflows/blob/main/pkg/apis/workflow/v1alpha1/workflow_types.go"
+click node_wfc "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/controller.go"
+click node_indexers "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/controller.go"
+click node_pni "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/controller.go"
+click node_operate "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/operator.go"
+click node_reconcile_template "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/operator.go"
+click node_exec_tmpl "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/operator.go"
+click node_pod_recon "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/operator.go"
+click node_persist "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/operator.go"
+click node_phase_sm "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/node_phase_sm.go"
+click node_engine "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/engine.go"
+click node_engine_exec "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/engine.go"
+click node_visit "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/engine.go"
+click node_exec_task "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/engine.go"
+click node_dag_eval "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/dag/argo.go"
+click node_pull_order "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/dag/topology.go"
+click node_execute_dag "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/dag.go"
+click node_execute_steps "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/steps.go"
+click node_pod_builder "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/workflowpod.go"
+click node_pod_build "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/workflowpod.go"
+click node_init_ctrs "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/workflowpod.go"
+click node_layout "https://github.com/argoproj/argo-workflows/blob/main/workflow/executor/plan.go"
+click node_plan_for "https://github.com/argoproj/argo-workflows/blob/main/workflow/executor/plan.go"
+click node_we "https://github.com/argoproj/argo-workflows/blob/main/workflow/executor/executor.go"
+click node_roles "https://github.com/argoproj/argo-workflows/blob/main/workflow/executor/roles.go"
+click node_agent "https://github.com/argoproj/argo-workflows/blob/main/workflow/executor/agent.go"
+click node_driver "https://github.com/argoproj/argo-workflows/blob/main/workflow/artifacts/artifacts.go"
+click node_artifact_gc "https://github.com/argoproj/argo-workflows/blob/main/workflow/controller/artifact_gc.go"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_wf,node_tmpl,node_node_status,node_dag_task,node_wf_step toneBlue
+class node_wfc,node_indexers,node_pni,node_operate,node_reconcile_template,node_exec_tmpl,node_pod_recon,node_persist,node_phase_sm toneAmber
+class node_engine,node_engine_exec,node_visit,node_exec_task,node_dag_eval,node_pull_order,node_execute_dag,node_execute_steps toneMint
+class node_pod_builder,node_pod_build,node_init_ctrs,node_layout toneRose
+class node_plan_for,node_we,node_roles,node_agent toneIndigo
+class node_driver,node_artifact_gc toneTeal
