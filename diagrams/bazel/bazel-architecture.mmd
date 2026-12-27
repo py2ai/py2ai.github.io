@@ -1,0 +1,139 @@
+flowchart TD
+
+subgraph group_driver["Driver &amp; results"]
+  node_skyframe_executor{{"SkyframeExecutor"}}
+  node_build_driver["BuildDriverFunction"]
+  node_evaluation_result["EvaluationResult"]
+end
+
+subgraph group_engine["Evaluator core"]
+  node_memoizing_eval["InMemoryMemoizingEvaluator"]
+  node_parallel_evaluator{{"ParallelEvaluator"}}
+  node_abstract_parallel["AbstractParallelEvaluator"]
+  node_node_entry_visitor["NodeEntryVisitor"]
+  node_compute_state_cache[("ComputeStateCache")]
+end
+
+subgraph group_state["Node record layout"]
+  node_node_entry{{"NodeEntry<br/>[NodeEntry.java]"}}
+  node_in_memory_node_entry["InMemoryNodeEntry"]
+  node_incremental_entry[("IncrementalInMemoryNodeEntry")]
+  node_abstract_entry["AbstractInMemoryNodeEntry"]
+  node_dirty_building_state["DirtyBuildingState"]
+  node_initial_building_state["InitialBuildingState"]
+  node_error_info["ErrorInfo<br/>[ErrorInfo.java]"]
+  node_sky_key["SkyKey<br/>[SkyKey.java]"]
+end
+
+subgraph group_deps["Deps, versions, invalidation"]
+  node_grouped_deps[("GroupedDeps<br/>[GroupedDeps.java]")]
+  node_reverse_deps_utility["ReverseDepsUtility"]
+  node_node_version["NodeVersion<br/>[NodeVersion.java]"]
+  node_int_version["IntVersion<br/>[IntVersion.java]"]
+  node_invalidating_visitor["InvalidatingNodeVisitor"]
+  node_eager_invalidator["EagerInvalidator"]
+end
+
+subgraph group_analysis["Loading &amp; analysis"]
+  node_bzl_load["BzlLoadFunction"]
+  node_package_function["PackageFunction"]
+  node_configured_target{{"ConfiguredTargetFunction"}}
+  node_aspect_function["AspectFunction"]
+  node_rule_context["RuleContext<br/>[RuleContext.java]"]
+end
+
+subgraph group_exec["Action execution"]
+  node_action_fn{{"ActionExecutionFunction"}}
+  node_action_value[("ActionExecutionValue")]
+  node_action_executor["SkyframeActionExecutor"]
+  node_input_map_helper["ActionInputMapHelper"]
+end
+
+subgraph group_spawn["Spawn strategies"]
+  node_spawn_registry["SpawnStrategyRegistry"]
+  node_spawn_input_expander["SpawnInputExpander"]
+end
+
+node_skyframe_executor -->|"root of every build"| node_build_driver
+node_skyframe_executor -->|"owns graph"| node_memoizing_eval
+node_memoizing_eval -->|"delegates evaluation"| node_parallel_evaluator
+node_parallel_evaluator -->|"extends"| node_abstract_parallel
+node_abstract_parallel -->|"schedules + signals"| node_node_entry_visitor
+node_abstract_parallel -->|"in-flight scratch"| node_compute_state_cache
+node_parallel_evaluator -->|"returns results"| node_evaluation_result
+node_node_entry_visitor -->|"setValue / markDirty"| node_node_entry
+node_node_entry -->|"identity"| node_sky_key
+node_node_entry -->|"implemented by"| node_in_memory_node_entry
+node_in_memory_node_entry -->|"extends"| node_abstract_entry
+node_in_memory_node_entry -->|"extends"| node_incremental_entry
+node_incremental_entry -->|"compresses directDeps"| node_grouped_deps
+node_incremental_entry -->|"consolidates reverseDeps"| node_reverse_deps_utility
+node_abstract_entry -->|"dirty tracking field"| node_dirty_building_state
+node_abstract_entry -->|"version field"| node_node_version
+node_dirty_building_state -->|"first evaluation"| node_initial_building_state
+node_node_version -->|"default scheme"| node_int_version
+node_node_entry -->|"failure or value"| node_error_info
+node_eager_invalidator -->|"starts propagation"| node_invalidating_visitor
+node_invalidating_visitor -->|"markDirty + reverse deps"| node_node_entry
+node_invalidating_visitor -->|"reads rdeps"| node_reverse_deps_utility
+node_build_driver -->|"analysed targets"| node_configured_target
+node_build_driver -->|"top-level artifacts"| node_action_fn
+node_configured_target -->|"reads rules"| node_package_function
+node_configured_target -->|"loads .bzl"| node_bzl_load
+node_configured_target -->|"calls rule impl"| node_rule_context
+node_configured_target -->|"attaches aspects"| node_aspect_function
+node_rule_context -->|"registerAction"| node_action_fn
+node_action_fn -->|"checkActionCache / executeAction"| node_action_executor
+node_action_fn -->|"builds input metadata"| node_input_map_helper
+node_action_fn -->|"stores result"| node_action_value
+node_action_executor -->|"resolves strategy"| node_spawn_registry
+node_spawn_registry -->|"expands inputs"| node_spawn_input_expander
+node_action_value -->|"cached as a SkyValue"| node_node_entry
+
+click node_skyframe_executor "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java"
+click node_build_driver "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/skyframe/BuildDriverFunction.java"
+click node_evaluation_result "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/EvaluationResult.java"
+click node_memoizing_eval "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/InMemoryMemoizingEvaluator.java"
+click node_parallel_evaluator "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/ParallelEvaluator.java"
+click node_abstract_parallel "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/AbstractParallelEvaluator.java"
+click node_node_entry_visitor "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/NodeEntryVisitor.java"
+click node_compute_state_cache "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/ComputeStateCache.java"
+click node_node_entry "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/NodeEntry.java"
+click node_in_memory_node_entry "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/InMemoryNodeEntry.java"
+click node_incremental_entry "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/IncrementalInMemoryNodeEntry.java"
+click node_abstract_entry "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/AbstractInMemoryNodeEntry.java"
+click node_dirty_building_state "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/DirtyBuildingState.java"
+click node_initial_building_state "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/InitialBuildingState.java"
+click node_error_info "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/ErrorInfo.java"
+click node_sky_key "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/SkyKey.java"
+click node_grouped_deps "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/GroupedDeps.java"
+click node_reverse_deps_utility "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/ReverseDepsUtility.java"
+click node_node_version "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/NodeVersion.java"
+click node_int_version "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/IntVersion.java"
+click node_invalidating_visitor "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/InvalidatingNodeVisitor.java"
+click node_eager_invalidator "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/skyframe/EagerInvalidator.java"
+click node_bzl_load "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/skyframe/BzlLoadFunction.java"
+click node_package_function "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/skyframe/PackageFunction.java"
+click node_configured_target "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/skyframe/ConfiguredTargetFunction.java"
+click node_aspect_function "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/skyframe/AspectFunction.java"
+click node_rule_context "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/analysis/RuleContext.java"
+click node_action_fn "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/skyframe/ActionExecutionFunction.java"
+click node_action_value "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/skyframe/ActionExecutionValue.java"
+click node_action_executor "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeActionExecutor.java"
+click node_input_map_helper "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/skyframe/ActionInputMapHelper.java"
+click node_spawn_registry "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/exec/SpawnStrategyRegistry.java"
+click node_spawn_input_expander "https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/exec/SpawnInputExpander.java"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_skyframe_executor,node_build_driver,node_evaluation_result,node_spawn_registry,node_spawn_input_expander toneBlue
+class node_memoizing_eval,node_parallel_evaluator,node_abstract_parallel,node_node_entry_visitor,node_compute_state_cache toneAmber
+class node_node_entry,node_in_memory_node_entry,node_incremental_entry,node_abstract_entry,node_dirty_building_state,node_initial_building_state,node_error_info,node_sky_key toneMint
+class node_grouped_deps,node_reverse_deps_utility,node_node_version,node_int_version,node_invalidating_visitor,node_eager_invalidator toneRose
+class node_bzl_load,node_package_function,node_configured_target,node_aspect_function,node_rule_context toneIndigo
+class node_action_fn,node_action_value,node_action_executor,node_input_map_helper toneTeal
