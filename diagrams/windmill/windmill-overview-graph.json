@@ -1,0 +1,248 @@
+{
+  "owner": "windmill-labs",
+  "repo": "windmill",
+  "branch": "main",
+  "groups": [
+    {
+      "id": "control",
+      "name": "control",
+      "label": "Control plane"
+    },
+    {
+      "id": "queue",
+      "name": "queue",
+      "label": "Postgres job queue"
+    },
+    {
+      "id": "engine",
+      "name": "engine",
+      "label": "Flow engine"
+    },
+    {
+      "id": "runtime",
+      "name": "runtime",
+      "label": "Runtimes"
+    },
+    {
+      "id": "store",
+      "name": "store",
+      "label": "Durable state"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "api_server",
+      "label": "API server",
+      "type": "control plane",
+      "file": "backend/src/main.rs",
+      "path": "backend/src/main.rs",
+      "group": "control",
+      "groupId": "control",
+      "shape": "box",
+      "desc": "Boots migrator, server and workers in one Rust binary"
+    },
+    {
+      "id": "worker_pool",
+      "label": "Worker loop",
+      "type": "pull consumer",
+      "file": "backend/windmill-worker/src/worker.rs",
+      "path": "backend/windmill-worker/src/worker.rs",
+      "group": "control",
+      "groupId": "control",
+      "shape": "hexagon",
+      "desc": "run_worker iterates pull, execute, report at L3152"
+    },
+    {
+      "id": "pull_query",
+      "label": "Pull query",
+      "type": "SQL builder",
+      "file": "backend/windmill-common/src/worker.rs",
+      "path": "backend/windmill-common/src/worker.rs",
+      "group": "queue",
+      "groupId": "queue",
+      "shape": "document",
+      "desc": "make_pull_query pins ORDER BY priority, scheduled_for at L1051"
+    },
+    {
+      "id": "job_queue",
+      "label": "Queue state machine",
+      "type": "sqlx module",
+      "file": "backend/windmill-queue/src/jobs.rs",
+      "path": "backend/windmill-queue/src/jobs.rs",
+      "group": "queue",
+      "groupId": "queue",
+      "shape": "box",
+      "desc": "push, pull, complete, retry over v2_job_queue"
+    },
+    {
+      "id": "queue_priority",
+      "label": "Priority mapping",
+      "type": "pure function",
+      "file": "backend/windmill-common/src/queue.rs",
+      "path": "backend/windmill-common/src/queue.rs",
+      "group": "queue",
+      "groupId": "queue",
+      "shape": "box",
+      "desc": "pushed_job_priority lifts flow steps to 1 at L9"
+    },
+    {
+      "id": "flow_engine",
+      "label": "handle_flow",
+      "type": "interpreter",
+      "file": "backend/windmill-worker/src/worker_flow.rs",
+      "path": "backend/windmill-worker/src/worker_flow.rs",
+      "group": "engine",
+      "groupId": "engine",
+      "shape": "hexagon",
+      "desc": "Walks modules, pushes the next step, records status at L3706"
+    },
+    {
+      "id": "flow_status",
+      "label": "FlowStatus",
+      "type": "JSON column",
+      "file": "backend/windmill-queue/src/flow_status.rs",
+      "path": "backend/windmill-queue/src/flow_status.rs",
+      "group": "store",
+      "groupId": "store",
+      "shape": "document",
+      "desc": "step cursor plus one module record per visited node"
+    },
+    {
+      "id": "dispatch",
+      "label": "Language dispatch",
+      "type": "match arm",
+      "file": "backend/windmill-worker/src/worker.rs",
+      "path": "backend/windmill-worker/src/worker.rs",
+      "group": "runtime",
+      "groupId": "runtime",
+      "shape": "box",
+      "desc": "Box::pin per executor to keep the match off the stack at L7613"
+    },
+    {
+      "id": "bun_runtime",
+      "label": "Bun executor",
+      "type": "TypeScript",
+      "file": "backend/windmill-worker/src/bun_executor.rs",
+      "path": "backend/windmill-worker/src/bun_executor.rs",
+      "group": "runtime",
+      "groupId": "runtime",
+      "shape": "box",
+      "desc": "Default JavaScript runtime, bundles then runs at L3097"
+    },
+    {
+      "id": "deno_runtime",
+      "label": "Deno executor",
+      "type": "TypeScript",
+      "file": "backend/windmill-worker/src/deno_executor.rs",
+      "path": "backend/windmill-worker/src/deno_executor.rs",
+      "group": "runtime",
+      "groupId": "runtime",
+      "shape": "box",
+      "desc": "Legacy TypeScript path, handle_deno_job at L477"
+    },
+    {
+      "id": "native_rust",
+      "label": "Rust executor",
+      "type": "native",
+      "file": "backend/windmill-worker/src/rust_executor.rs",
+      "path": "backend/windmill-worker/src/rust_executor.rs",
+      "group": "runtime",
+      "groupId": "runtime",
+      "shape": "box",
+      "desc": "Cargo build then run, handle_rust_job at L929"
+    },
+    {
+      "id": "postgres",
+      "label": "Postgres",
+      "type": "database",
+      "file": "backend/windmill-common/src/db.rs",
+      "path": "backend/windmill-common/src/db.rs",
+      "group": "store",
+      "groupId": "store",
+      "shape": "database",
+      "desc": "Single source of truth for queue, status and results"
+    }
+  ],
+  "edges": [
+    {
+      "from": "api_server",
+      "to": "job_queue",
+      "label": "push runs"
+    },
+    {
+      "from": "api_server",
+      "to": "flow_status",
+      "label": "reads run state"
+    },
+    {
+      "from": "worker_pool",
+      "to": "pull_query",
+      "label": "claims one row"
+    },
+    {
+      "from": "pull_query",
+      "to": "job_queue",
+      "label": "SKIP LOCKED"
+    },
+    {
+      "from": "job_queue",
+      "to": "postgres",
+      "label": "sqlx"
+    },
+    {
+      "from": "queue_priority",
+      "to": "job_queue",
+      "label": "orders rows"
+    },
+    {
+      "from": "worker_pool",
+      "to": "flow_engine",
+      "label": "kind is flow"
+    },
+    {
+      "from": "flow_engine",
+      "to": "flow_status",
+      "label": "advances cursor"
+    },
+    {
+      "from": "flow_engine",
+      "to": "job_queue",
+      "label": "pushes next step"
+    },
+    {
+      "from": "worker_pool",
+      "to": "dispatch",
+      "label": "kind is script"
+    },
+    {
+      "from": "dispatch",
+      "to": "bun_runtime",
+      "label": "bun"
+    },
+    {
+      "from": "dispatch",
+      "to": "deno_runtime",
+      "label": "deno"
+    },
+    {
+      "from": "dispatch",
+      "to": "native_rust",
+      "label": "rust"
+    },
+    {
+      "from": "bun_runtime",
+      "to": "postgres",
+      "label": "reports result"
+    },
+    {
+      "from": "native_rust",
+      "to": "postgres",
+      "label": "reports result"
+    },
+    {
+      "from": "flow_status",
+      "to": "postgres",
+      "label": "JSONB column"
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+flowchart TD
+
+subgraph group_control["Control plane"]
+  node_api_server["API server<br/>control plane"]
+  node_worker_pool{{"Worker loop<br/>pull consumer"}}
+end
+
+subgraph group_queue["Postgres job queue"]
+  node_pull_query["Pull query<br/>SQL builder"]
+  node_job_queue["Queue state machine<br/>sqlx module"]
+  node_queue_priority["Priority mapping<br/>pure function"]
+end
+
+subgraph group_engine["Flow engine"]
+  node_flow_engine{{"handle_flow<br/>interpreter"}}
+end
+
+subgraph group_runtime["Runtimes"]
+  node_dispatch["Language dispatch<br/>match arm"]
+  node_bun_runtime["Bun executor<br/>TypeScript"]
+  node_deno_runtime["Deno executor<br/>TypeScript"]
+  node_native_rust["Rust executor<br/>native"]
+end
+
+subgraph group_store["Durable state"]
+  node_flow_status["FlowStatus<br/>JSON column"]
+  node_postgres[("Postgres<br/>database")]
+end
+
+node_api_server -->|"push runs"| node_job_queue
+node_api_server -->|"reads run state"| node_flow_status
+node_worker_pool -->|"claims one row"| node_pull_query
+node_pull_query -->|"SKIP LOCKED"| node_job_queue
+node_job_queue -->|"sqlx"| node_postgres
+node_queue_priority -->|"orders rows"| node_job_queue
+node_worker_pool -->|"kind is flow"| node_flow_engine
+node_flow_engine -->|"advances cursor"| node_flow_status
+node_flow_engine -->|"pushes next step"| node_job_queue
+node_worker_pool -->|"kind is script"| node_dispatch
+node_dispatch -->|"bun"| node_bun_runtime
+node_dispatch -->|"deno"| node_deno_runtime
+node_dispatch -->|"rust"| node_native_rust
+node_bun_runtime -->|"reports result"| node_postgres
+node_native_rust -->|"reports result"| node_postgres
+node_flow_status -->|"JSONB column"| node_postgres
+
+click node_api_server "https://github.com/windmill-labs/windmill/blob/main/backend/src/main.rs"
+click node_worker_pool "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/worker.rs"
+click node_pull_query "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-common/src/worker.rs"
+click node_job_queue "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-queue/src/jobs.rs"
+click node_queue_priority "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-common/src/queue.rs"
+click node_flow_engine "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/worker_flow.rs"
+click node_flow_status "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-queue/src/flow_status.rs"
+click node_dispatch "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/worker.rs"
+click node_bun_runtime "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/bun_executor.rs"
+click node_deno_runtime "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/deno_executor.rs"
+click node_native_rust "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/rust_executor.rs"
+click node_postgres "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-common/src/db.rs"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_api_server,node_worker_pool toneBlue
+class node_pull_query,node_job_queue,node_queue_priority toneAmber
+class node_flow_engine toneMint
+class node_dispatch,node_bun_runtime,node_deno_runtime,node_native_rust toneRose
+class node_flow_status,node_postgres toneIndigo

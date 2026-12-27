@@ -1,0 +1,149 @@
+flowchart TD
+
+subgraph group_boot["Boot and supervision"]
+  node_boot_main["main<br/>entrypoint"]
+  node_boot_monitor["monitor<br/>task loop"]
+  node_boot_stranded["stranded_jobs<br/>recovery"]
+end
+
+subgraph group_queue["Queue and admission"]
+  node_queue_jobs{{"windmill-queue jobs<br/>state machine"}}
+  node_queue_priority["pushed_job_priority<br/>i16 mapping"]
+  node_queue_passed_on["passed_on_priority<br/>filter"]
+  node_queue_counts["get_queue_counts<br/>metrics"]
+  node_queue_schedule["schedule<br/>cron"]
+  node_queue_tags["tags<br/>routing"]
+  node_queue_fairness["workspace_fairness<br/>admission"]
+  node_queue_restart["failed_only_restart<br/>replay"]
+end
+
+subgraph group_engine["Flow engine"]
+  node_worker_loop{{"run_worker<br/>loop"}}
+  node_worker_handle["handle_queued_job<br/>dispatch"]
+  node_worker_flow{{"handle_flow<br/>interpreter"}}
+  node_worker_status_update["update_flow_status<br/>reducer"]
+  node_worker_push_next["push_next_flow_job<br/>enqueue"]
+  node_worker_loop_iter["next_loop_iteration<br/>loop state"]
+end
+
+subgraph group_runtime["Executors"]
+  node_rt_bun["handle_bun_job<br/>[bun_executor.rs]"]
+  node_rt_deno["handle_deno_job<br/>[deno_executor.rs]"]
+  node_rt_python["handle_python_job<br/>[python_executor.rs]"]
+  node_rt_rust["handle_rust_job<br/>[rust_executor.rs]"]
+  node_rt_bash["handle_bash_job<br/>[bash_executor.rs]"]
+  node_rt_pg["pg_executor<br/>postgres"]
+  node_rt_js_eval["js_eval<br/>expression"]
+end
+
+subgraph group_result["Completion path"]
+  node_res_child{{"handle_child<br/>watchdog"}}
+  node_res_processor["result_processor<br/>background"]
+  node_res_logger["job_logger<br/>log sink"]
+  node_res_cache["global_cache<br/>shared"]
+end
+
+subgraph group_deps["Dependency locks"]
+  node_deps_locks["worker_lockfiles"]
+  node_deps_prepare["prepare_deps<br/>installer"]
+end
+
+subgraph group_shared["Shared crates"]
+  node_shared_worker_cfg["WORKER_PULL_QUERIES<br/>ArcSwap"]
+  node_shared_make_pull["make_pull_query<br/>SQL builder"]
+  node_shared_tags["DEFAULT_TAGS<br/>27 entries"]
+  node_shared_langs["ScriptLang<br/>24 variants"]
+end
+
+node_boot_main -->|"spawns"| node_worker_loop
+node_boot_main -->|"spawns"| node_boot_monitor
+node_boot_monitor -->|"runs"| node_boot_stranded
+node_boot_stranded -->|"requeues"| node_queue_jobs
+node_worker_loop -->|"reads cached SQL"| node_shared_make_pull
+node_shared_make_pull -->|"stored per group"| node_shared_worker_cfg
+node_shared_worker_cfg -->|"one query per tag set"| node_shared_tags
+node_worker_loop -->|"pull"| node_queue_jobs
+node_queue_jobs -->|"on push"| node_queue_priority
+node_queue_jobs -->|"child priority"| node_queue_passed_on
+node_queue_jobs -->|"admission bias"| node_queue_fairness
+node_queue_counts -->|"reads backlog"| node_queue_jobs
+node_queue_schedule -->|"pushes cron runs"| node_queue_jobs
+node_queue_tags -->|"validates"| node_shared_tags
+node_queue_restart -->|"replays failures"| node_queue_jobs
+node_worker_loop -->|"hands the job"| node_worker_handle
+node_worker_handle -->|"matches ScriptLang"| node_shared_langs
+node_worker_handle -->|"Bun"| node_rt_bun
+node_worker_handle -->|"Deno"| node_rt_deno
+node_worker_handle -->|"Python3"| node_rt_python
+node_worker_handle -->|"Rust"| node_rt_rust
+node_worker_handle -->|"Bash"| node_rt_bash
+node_worker_handle -->|"Postgresql"| node_rt_pg
+node_worker_handle -->|"flow kinds"| node_worker_flow
+node_worker_flow -->|"resumes"| node_worker_status_update
+node_worker_status_update -->|"advances"| node_worker_push_next
+node_worker_push_next -->|"queues step"| node_queue_jobs
+node_worker_flow -->|"for and while"| node_worker_loop_iter
+node_worker_flow -->|"skip_if and stop_after_if"| node_rt_js_eval
+node_rt_bun -->|"bun.lock"| node_deps_locks
+node_rt_python -->|"requirements"| node_deps_locks
+node_rt_rust -->|"Cargo.lock"| node_deps_locks
+node_deps_locks -->|"feeds"| node_deps_prepare
+node_rt_bun -->|"child process"| node_res_child
+node_rt_deno -->|"child process"| node_res_child
+node_rt_python -->|"child process"| node_res_child
+node_res_child -->|"streams output"| node_res_logger
+node_res_logger -->|"completion"| node_res_processor
+node_res_processor -->|"add_completed_job"| node_queue_jobs
+node_rt_bun -->|"shared trees"| node_res_cache
+node_deps_prepare -->|"reuses"| node_res_cache
+node_res_processor -->|"flow child done"| node_worker_status_update
+node_worker_loop -->|"reports lag"| node_queue_counts
+
+click node_boot_main "https://github.com/windmill-labs/windmill/blob/main/backend/src/main.rs"
+click node_boot_monitor "https://github.com/windmill-labs/windmill/blob/main/backend/src/monitor.rs"
+click node_boot_stranded "https://github.com/windmill-labs/windmill/blob/main/backend/src/stranded_jobs.rs"
+click node_queue_jobs "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-queue/src/jobs.rs"
+click node_queue_priority "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-common/src/queue.rs"
+click node_queue_passed_on "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-common/src/queue.rs"
+click node_queue_counts "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-common/src/queue.rs"
+click node_queue_schedule "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-queue/src/schedule.rs"
+click node_queue_tags "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-queue/src/tags.rs"
+click node_queue_fairness "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-queue/src/workspace_fairness.rs"
+click node_queue_restart "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-queue/src/failed_only_restart.rs"
+click node_shared_worker_cfg "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-common/src/worker.rs"
+click node_shared_make_pull "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-common/src/worker.rs"
+click node_shared_tags "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-common/src/worker.rs"
+click node_shared_langs "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-common/src/instance_config.rs"
+click node_worker_loop "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/worker.rs"
+click node_worker_handle "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/worker.rs"
+click node_worker_flow "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/worker_flow.rs"
+click node_worker_status_update "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/worker_flow.rs"
+click node_worker_push_next "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/worker_flow.rs"
+click node_worker_loop_iter "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/worker_flow.rs"
+click node_rt_bun "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/bun_executor.rs"
+click node_rt_deno "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/deno_executor.rs"
+click node_rt_python "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/python_executor.rs"
+click node_rt_rust "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/rust_executor.rs"
+click node_rt_bash "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/bash_executor.rs"
+click node_rt_pg "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/pg_executor.rs"
+click node_rt_js_eval "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/js_eval.rs"
+click node_res_child "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/handle_child.rs"
+click node_res_processor "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/result_processor.rs"
+click node_res_logger "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/job_logger.rs"
+click node_res_cache "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/global_cache.rs"
+click node_deps_locks "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/worker_lockfiles.rs"
+click node_deps_prepare "https://github.com/windmill-labs/windmill/blob/main/backend/windmill-worker/src/prepare_deps.rs"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_boot_main,node_boot_monitor,node_boot_stranded,node_shared_worker_cfg,node_shared_make_pull,node_shared_tags,node_shared_langs toneBlue
+class node_queue_jobs,node_queue_priority,node_queue_passed_on,node_queue_counts,node_queue_schedule,node_queue_tags,node_queue_fairness,node_queue_restart toneAmber
+class node_worker_loop,node_worker_handle,node_worker_flow,node_worker_status_update,node_worker_push_next,node_worker_loop_iter toneMint
+class node_rt_bun,node_rt_deno,node_rt_python,node_rt_rust,node_rt_bash,node_rt_pg,node_rt_js_eval toneRose
+class node_res_child,node_res_processor,node_res_logger,node_res_cache toneIndigo
+class node_deps_locks,node_deps_prepare toneTeal
