@@ -1,0 +1,140 @@
+flowchart TD
+
+subgraph group_edge["Frontend API wrappers"]
+  node_fe_service["frontend service<br/>[service.go]"]
+  node_fe_api["WorkflowHandler<br/>[handler.go]"]
+  node_req_validator["request validator"]
+  node_poll_tracker["poll tracker<br/>[poll_tracker.go]"]
+end
+
+subgraph group_shard["Shard ownership"]
+  node_hist_controller["ShardController<br/>[controller.go]"]
+  node_shard_context["shard context<br/>[context.go]"]
+  node_task_notifier["task notifier<br/>[task_notifier.go]"]
+end
+
+subgraph group_state["Workflow state, replay and integrity"]
+  node_mutable_state["mutable state builder"]
+  node_decision_mgr["decision task manager"]
+  node_history_builder["history builder<br/>[history_builder.go]"]
+  node_decision_handler["decision handler<br/>[task_handler.go]"]
+  node_decision_checker["decision checker<br/>[checker.go]"]
+  node_state_rebuilder["state rebuilder<br/>[state_rebuilder.go]"]
+  node_checksum["mutable state checksum<br/>[checksum.go]"]
+  node_workflow_repairer["workflow repairer"]
+end
+
+subgraph group_tasks["Transfer tasks and dispatch"]
+  node_hist_engine["history engine<br/>[history_engine.go]"]
+  node_transfer_queue["transfer queue processor"]
+  node_queue_base["queue processor base"]
+  node_transfer_executor["transfer task executor"]
+  node_task_processor["task processor<br/>[processor.go]"]
+end
+
+subgraph group_match["Matching task list internals"]
+  node_match_engine["matching engine<br/>[engine.go]"]
+  node_task_list_mgr["task list manager"]
+  node_task_writer["task writer<br/>[task_writer.go]"]
+  node_task_reader["task reader<br/>[task_reader.go]"]
+  node_matcher["task matcher<br/>[matcher.go]"]
+  node_task_list_db["task list db<br/>[db.go]"]
+  node_forwarder["forwarder<br/>[forwarder.go]"]
+  node_adaptive_scaler["adaptive scaler<br/>[adaptive_scaler.go]"]
+end
+
+subgraph group_store["Persistence layer"]
+  node_exec_manager[("execution manager")]
+  node_history_store["history manager<br/>[history_manager.go]"]
+  node_shard_store[("shard store")]
+  node_task_manager[("task manager<br/>[task_manager.go]")]
+end
+
+node_fe_service -->|"wraps"| node_fe_api
+node_fe_api -->|"validate"| node_req_validator
+node_fe_api -->|"record poller"| node_poll_tracker
+node_fe_api -->|"start and signal"| node_hist_engine
+node_fe_api -->|"long poll"| node_match_engine
+node_hist_controller -->|"create per shard"| node_shard_context
+node_hist_controller -->|"engine factory"| node_hist_engine
+node_hist_controller -->|"notify"| node_task_notifier
+node_shard_context -->|"locked write"| node_exec_manager
+node_shard_context -->|"RangeID renew"| node_shard_store
+node_shard_store -->|"ownership lost"| node_exec_manager
+node_hist_engine -->|"load"| node_mutable_state
+node_hist_engine -->|"complete decision"| node_decision_handler
+node_hist_engine -->|"new tasks"| node_task_notifier
+node_hist_engine -->|"rebuild on miss"| node_state_rebuilder
+node_mutable_state -->|"decision lifecycle"| node_decision_mgr
+node_mutable_state -->|"append events"| node_history_builder
+node_mutable_state -->|"mutation"| node_exec_manager
+node_mutable_state -->|"integrity check"| node_checksum
+node_decision_handler -->|"validate"| node_decision_checker
+node_decision_handler -->|"schedule next"| node_decision_mgr
+node_state_rebuilder -->|"read batches"| node_history_store
+node_state_rebuilder -->|"repair gap"| node_workflow_repairer
+node_transfer_queue -->|"read and ack"| node_queue_base
+node_transfer_queue -->|"execute"| node_transfer_executor
+node_queue_base -->|"submit task"| node_task_processor
+node_task_processor -->|"weighted dispatch"| node_transfer_executor
+node_transfer_executor -->|"add decision task"| node_match_engine
+node_match_engine -->|"get or create"| node_task_list_mgr
+node_match_engine -->|"forward poll"| node_forwarder
+node_task_list_mgr -->|"write"| node_task_writer
+node_task_list_mgr -->|"read"| node_task_reader
+node_task_list_mgr -->|"sync match"| node_matcher
+node_task_list_mgr -->|"scale partitions"| node_adaptive_scaler
+node_task_writer -->|"alloc task IDs"| node_task_list_db
+node_task_reader -->|"offer buffered"| node_matcher
+node_matcher -->|"remote match"| node_forwarder
+node_task_list_db -->|"lease and CRUD"| node_task_manager
+node_task_writer -->|"create tasks"| node_task_manager
+node_exec_manager -->|"event batches"| node_history_store
+node_exec_manager -->|"history tasks"| node_task_manager
+
+click node_fe_service "https://github.com/uber/cadence/blob/master/service/frontend/service.go"
+click node_fe_api "https://github.com/uber/cadence/blob/master/service/frontend/api/handler.go"
+click node_req_validator "https://github.com/uber/cadence/blob/master/service/frontend/api/request_validator.go"
+click node_poll_tracker "https://github.com/uber/cadence/blob/master/service/frontend/api/poll_tracker.go"
+click node_hist_controller "https://github.com/uber/cadence/blob/master/service/history/shard/controller.go"
+click node_shard_context "https://github.com/uber/cadence/blob/master/service/history/shard/context.go"
+click node_task_notifier "https://github.com/uber/cadence/blob/master/service/history/shard/task_notifier.go"
+click node_mutable_state "https://github.com/uber/cadence/blob/master/service/history/execution/mutable_state_builder.go"
+click node_decision_mgr "https://github.com/uber/cadence/blob/master/service/history/execution/mutable_state_decision_task_manager.go"
+click node_history_builder "https://github.com/uber/cadence/blob/master/service/history/execution/history_builder.go"
+click node_decision_handler "https://github.com/uber/cadence/blob/master/service/history/decision/task_handler.go"
+click node_decision_checker "https://github.com/uber/cadence/blob/master/service/history/decision/checker.go"
+click node_state_rebuilder "https://github.com/uber/cadence/blob/master/service/history/execution/state_rebuilder.go"
+click node_checksum "https://github.com/uber/cadence/blob/master/service/history/execution/checksum.go"
+click node_workflow_repairer "https://github.com/uber/cadence/blob/master/service/history/execution/workflow_repairer.go"
+click node_hist_engine "https://github.com/uber/cadence/blob/master/service/history/engine/engineimpl/history_engine.go"
+click node_transfer_queue "https://github.com/uber/cadence/blob/master/service/history/queue/transfer_queue_processor.go"
+click node_queue_base "https://github.com/uber/cadence/blob/master/service/history/queue/transfer_queue_processor_base.go"
+click node_transfer_executor "https://github.com/uber/cadence/blob/master/service/history/task/transfer_active_task_executor.go"
+click node_task_processor "https://github.com/uber/cadence/blob/master/service/history/task/processor.go"
+click node_match_engine "https://github.com/uber/cadence/blob/master/service/matching/handler/engine.go"
+click node_task_list_mgr "https://github.com/uber/cadence/blob/master/service/matching/tasklist/task_list_manager.go"
+click node_task_writer "https://github.com/uber/cadence/blob/master/service/matching/tasklist/task_writer.go"
+click node_task_reader "https://github.com/uber/cadence/blob/master/service/matching/tasklist/task_reader.go"
+click node_matcher "https://github.com/uber/cadence/blob/master/service/matching/tasklist/matcher.go"
+click node_task_list_db "https://github.com/uber/cadence/blob/master/service/matching/tasklist/db.go"
+click node_forwarder "https://github.com/uber/cadence/blob/master/service/matching/tasklist/forwarder.go"
+click node_adaptive_scaler "https://github.com/uber/cadence/blob/master/service/matching/tasklist/adaptive_scaler.go"
+click node_exec_manager "https://github.com/uber/cadence/blob/master/common/persistence/execution_manager.go"
+click node_history_store "https://github.com/uber/cadence/blob/master/common/persistence/history_manager.go"
+click node_shard_store "https://github.com/uber/cadence/blob/master/common/persistence/nosql/nosql_shard_store.go"
+click node_task_manager "https://github.com/uber/cadence/blob/master/common/persistence/task_manager.go"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_fe_service,node_fe_api,node_req_validator,node_poll_tracker toneBlue
+class node_hist_controller,node_shard_context,node_task_notifier toneAmber
+class node_mutable_state,node_decision_mgr,node_history_builder,node_decision_handler,node_decision_checker,node_state_rebuilder,node_checksum,node_workflow_repairer toneMint
+class node_hist_engine,node_transfer_queue,node_queue_base,node_transfer_executor,node_task_processor toneRose
+class node_match_engine,node_task_list_mgr,node_task_writer,node_task_reader,node_matcher,node_task_list_db,node_forwarder,node_adaptive_scaler toneIndigo
+class node_exec_manager,node_history_store,node_shard_store,node_task_manager toneTeal

@@ -1,0 +1,219 @@
+{
+  "owner": "uber",
+  "repo": "cadence",
+  "branch": "master",
+  "groups": [
+    {
+      "id": "edge",
+      "name": "Edge",
+      "label": "Frontend API"
+    },
+    {
+      "id": "history",
+      "name": "History",
+      "label": "History service"
+    },
+    {
+      "id": "workflow",
+      "name": "State",
+      "label": "Workflow state and replay"
+    },
+    {
+      "id": "matching",
+      "name": "Matching",
+      "label": "Matching and task lists"
+    },
+    {
+      "id": "store",
+      "name": "Store",
+      "label": "Sharded persistence"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "fe_api",
+      "label": "WorkflowHandler",
+      "path": "service/frontend/api/handler.go",
+      "group": "edge",
+      "groupId": "edge",
+      "shape": "box",
+      "desc": "Thrift and gRPC API surface. PollForDecisionTask long-polls matching, RespondDecisionTaskCompleted deserializes the task token and forwards decisions to history."
+    },
+    {
+      "id": "hist_controller",
+      "label": "ShardController",
+      "path": "service/history/shard/controller.go",
+      "group": "history",
+      "groupId": "history",
+      "shape": "box",
+      "desc": "Owns the host's share of history shards. Every acquire tick walks all shard IDs, asks the ring who owns each one, and builds an engine only for the shards it owns."
+    },
+    {
+      "id": "hist_shard",
+      "label": "Shard context",
+      "path": "service/history/shard/context.go",
+      "group": "history",
+      "groupId": "history",
+      "shape": "box",
+      "desc": "Serializes every write for one shard behind a mutex and carries the RangeID lease. A failed condition check renews or closes the shard."
+    },
+    {
+      "id": "hist_engine",
+      "label": "History engine",
+      "path": "service/history/engine/engineimpl/history_engine.go",
+      "group": "history",
+      "groupId": "history",
+      "shape": "box",
+      "desc": "Per-shard entry point for start, signal, terminate, query and reset. Loads mutable state, applies the mutation, then writes it and its tasks together."
+    },
+    {
+      "id": "transfer_queue",
+      "label": "Transfer queue",
+      "path": "service/history/queue/transfer_queue_processor.go",
+      "group": "history",
+      "groupId": "history",
+      "shape": "box",
+      "desc": "Reads transfer tasks from the shard range up to the max read level and dispatches them to executors that call matching or the visibility store."
+    },
+    {
+      "id": "mutable_state",
+      "label": "Mutable state builder",
+      "path": "service/history/execution/mutable_state_builder.go",
+      "group": "workflow",
+      "groupId": "workflow",
+      "shape": "box",
+      "desc": "The 2610 line in-memory truth for one run: pending activities, timers, children, signals and the decision state machine, rebuilt from history on cache miss."
+    },
+    {
+      "id": "decision_handler",
+      "label": "Decision handler",
+      "path": "service/history/decision/task_handler.go",
+      "group": "workflow",
+      "groupId": "workflow",
+      "shape": "box",
+      "desc": "Validates each decision a worker returns, converts it into new history events, and can fail the decision without failing the workflow."
+    },
+    {
+      "id": "match_engine",
+      "label": "Matching engine",
+      "path": "service/matching/handler/engine.go",
+      "group": "matching",
+      "groupId": "matching",
+      "shape": "box",
+      "desc": "Maps (domain, task list, type) to a task list manager, adds tasks from history, and long-polls for decision and activity tasks."
+    },
+    {
+      "id": "task_list_mgr",
+      "label": "Task list manager",
+      "path": "service/matching/tasklist/task_list_manager.go",
+      "group": "matching",
+      "groupId": "matching",
+      "shape": "box",
+      "desc": "Holds a leased task ID block per task list, sync-matches pollers for at most 200ms, then falls back to reading persisted tasks."
+    },
+    {
+      "id": "exec_manager",
+      "label": "Execution manager",
+      "path": "common/persistence/execution_manager.go",
+      "group": "store",
+      "groupId": "store",
+      "shape": "database",
+      "desc": "Serializes and deserializes workflow mutations and snapshots, and turns a stale RangeID into a conflict error for the shard to resolve."
+    },
+    {
+      "id": "history_store",
+      "label": "History manager",
+      "path": "common/persistence/history_manager.go",
+      "group": "store",
+      "groupId": "store",
+      "shape": "document",
+      "desc": "Appends immutable event batches to history branches and pages them back for replay, rejecting gaps as corrupted history."
+    },
+    {
+      "id": "shard_store",
+      "label": "Shard manager",
+      "path": "common/persistence/shard_manager.go",
+      "group": "store",
+      "groupId": "store",
+      "shape": "database",
+      "desc": "Create, acquire and update shard rows. The update carries the previous RangeID so the store can reject a stale owner."
+    }
+  ],
+  "edges": [
+    {
+      "from": "fe_api",
+      "to": "hist_engine",
+      "label": "start / signal / query"
+    },
+    {
+      "from": "fe_api",
+      "to": "match_engine",
+      "label": "poll task queue"
+    },
+    {
+      "from": "hist_controller",
+      "to": "hist_shard",
+      "label": "shard ID to host"
+    },
+    {
+      "from": "hist_controller",
+      "to": "hist_engine",
+      "label": "engine per owned shard"
+    },
+    {
+      "from": "hist_engine",
+      "to": "mutable_state",
+      "label": "load execution"
+    },
+    {
+      "from": "hist_engine",
+      "to": "decision_handler",
+      "label": "complete decision task"
+    },
+    {
+      "from": "hist_engine",
+      "to": "transfer_queue",
+      "label": "queue transfer tasks"
+    },
+    {
+      "from": "decision_handler",
+      "to": "mutable_state",
+      "label": "emit events"
+    },
+    {
+      "from": "mutable_state",
+      "to": "exec_manager",
+      "label": "mutation and snapshot"
+    },
+    {
+      "from": "hist_shard",
+      "to": "exec_manager",
+      "label": "write under shard lock"
+    },
+    {
+      "from": "hist_shard",
+      "to": "shard_store",
+      "label": "RangeID lease"
+    },
+    {
+      "from": "shard_store",
+      "to": "exec_manager",
+      "label": "range check"
+    },
+    {
+      "from": "exec_manager",
+      "to": "history_store",
+      "label": "event batches"
+    },
+    {
+      "from": "transfer_queue",
+      "to": "match_engine",
+      "label": "AddDecisionTask"
+    },
+    {
+      "from": "match_engine",
+      "to": "task_list_mgr",
+      "label": "lease and sync match"
+    }
+  ]
+}

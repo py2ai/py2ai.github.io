@@ -1,0 +1,70 @@
+flowchart TD
+
+subgraph group_edge["Frontend API"]
+  node_fe_api["WorkflowHandler<br/>[handler.go]"]
+end
+
+subgraph group_history["History service"]
+  node_hist_controller["ShardController<br/>[controller.go]"]
+  node_hist_shard["Shard context<br/>[context.go]"]
+  node_hist_engine["History engine<br/>[history_engine.go]"]
+  node_transfer_queue["Transfer queue"]
+end
+
+subgraph group_workflow["Workflow state and replay"]
+  node_mutable_state["Mutable state builder"]
+  node_decision_handler["Decision handler<br/>[task_handler.go]"]
+end
+
+subgraph group_matching["Matching and task lists"]
+  node_match_engine["Matching engine<br/>[engine.go]"]
+  node_task_list_mgr["Task list manager"]
+end
+
+subgraph group_store["Sharded persistence"]
+  node_exec_manager[("Execution manager")]
+  node_history_store["History manager<br/>[history_manager.go]"]
+  node_shard_store[("Shard manager<br/>[shard_manager.go]")]
+end
+
+node_fe_api -->|"start / signal / query"| node_hist_engine
+node_fe_api -->|"poll task queue"| node_match_engine
+node_hist_controller -->|"shard ID to host"| node_hist_shard
+node_hist_controller -->|"engine per owned shard"| node_hist_engine
+node_hist_engine -->|"load execution"| node_mutable_state
+node_hist_engine -->|"complete decision task"| node_decision_handler
+node_hist_engine -->|"queue transfer tasks"| node_transfer_queue
+node_decision_handler -->|"emit events"| node_mutable_state
+node_mutable_state -->|"mutation and snapshot"| node_exec_manager
+node_hist_shard -->|"write under shard lock"| node_exec_manager
+node_hist_shard -->|"RangeID lease"| node_shard_store
+node_shard_store -->|"range check"| node_exec_manager
+node_exec_manager -->|"event batches"| node_history_store
+node_transfer_queue -->|"AddDecisionTask"| node_match_engine
+node_match_engine -->|"lease and sync match"| node_task_list_mgr
+
+click node_fe_api "https://github.com/uber/cadence/blob/master/service/frontend/api/handler.go"
+click node_hist_controller "https://github.com/uber/cadence/blob/master/service/history/shard/controller.go"
+click node_hist_shard "https://github.com/uber/cadence/blob/master/service/history/shard/context.go"
+click node_hist_engine "https://github.com/uber/cadence/blob/master/service/history/engine/engineimpl/history_engine.go"
+click node_transfer_queue "https://github.com/uber/cadence/blob/master/service/history/queue/transfer_queue_processor.go"
+click node_mutable_state "https://github.com/uber/cadence/blob/master/service/history/execution/mutable_state_builder.go"
+click node_decision_handler "https://github.com/uber/cadence/blob/master/service/history/decision/task_handler.go"
+click node_match_engine "https://github.com/uber/cadence/blob/master/service/matching/handler/engine.go"
+click node_task_list_mgr "https://github.com/uber/cadence/blob/master/service/matching/tasklist/task_list_manager.go"
+click node_exec_manager "https://github.com/uber/cadence/blob/master/common/persistence/execution_manager.go"
+click node_history_store "https://github.com/uber/cadence/blob/master/common/persistence/history_manager.go"
+click node_shard_store "https://github.com/uber/cadence/blob/master/common/persistence/shard_manager.go"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_fe_api toneBlue
+class node_hist_controller,node_hist_shard,node_hist_engine,node_transfer_queue toneAmber
+class node_mutable_state,node_decision_handler toneMint
+class node_match_engine,node_task_list_mgr toneRose
+class node_exec_manager,node_history_store,node_shard_store toneIndigo
