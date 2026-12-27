@@ -1,0 +1,139 @@
+flowchart TD
+
+subgraph group_api["Public services"]
+  node_process_engine{{"ProcessEngineImpl<br/>engine facade"}}
+  node_start_cmd["StartProcessInstanceCmd<br/>command"]
+end
+
+subgraph group_cmd["Interceptor chain"]
+  node_engine_config["ProcessEngineConfigurationImpl<br/>bootstrapper"]
+  node_base_config["AbstractEngineConfiguration<br/>chain builder"]
+  node_ctx_interceptor["CommandContextInterceptor"]
+  node_command_context["CommandContext<br/>unit of work"]
+  node_command_invoker["CommandInvoker<br/>agenda driver"]
+end
+
+subgraph group_agenda["Agenda and operations"]
+  node_abstract_agenda["AbstractAgenda<br/>operation queue"]
+  node_agenda["DefaultFlowableEngineAgenda<br/>operation queue"]
+  node_abstract_operation["AbstractOperation<br/>operation base"]
+  node_continue_op["ContinueProcessOperation<br/>agenda operation"]
+  node_outgoing_op["TakeOutgoingSequenceFlowsOperation<br/>agenda operation"]
+  node_inactive_op["ExecuteInactiveBehaviorsOperation<br/>agenda operation"]
+end
+
+subgraph group_behavior["BPMN 2.0 behaviours"]
+  node_flow_node_behavior["FlowNodeActivityBehavior<br/>BPMN behaviour"]
+  node_bpmn_behavior["BpmnActivityBehavior<br/>BPMN behaviour helper"]
+  node_mi_behavior["MultiInstanceActivityBehavior<br/>BPMN behaviour"]
+end
+
+subgraph group_runtime["Runtime entities"]
+  node_execution_entity["ExecutionEntityImpl<br/>runtime entity"]
+  node_execution_manager["ExecutionEntityManagerImpl<br/>entity manager"]
+end
+
+subgraph group_store["Persistence layer"]
+  node_entity_cache["EntityCacheImpl<br/>first-level cache"]
+  node_db_sql_session["DbSqlSession<br/>MyBatis session"]
+  node_db_session_factory["DbSqlSessionFactory<br/>statement registry"]
+  node_execution_mapping["Execution.xml<br/>MyBatis mapper"]
+  node_common_sql[("create.common.sql<br/>schema script")]
+  node_engine_sql[("create.engine.sql<br/>schema script")]
+end
+
+subgraph group_jobs["Async job service"]
+  node_async_executor["DefaultAsyncJobExecutor<br/>job executor"]
+  node_abstract_executor["AbstractAsyncExecutor<br/>job executor base"]
+  node_async_config["AsyncJobExecutorConfiguration"]
+  node_acquire_runnable["AcquireAsyncJobsDueRunnable<br/>acquisition loop"]
+  node_acquire_cmd["AcquireJobsCmd<br/>command"]
+  node_execute_runnable["ExecuteAsyncRunnable<br/>job execution"]
+  node_job_manager["DefaultJobManager<br/>job lifecycle"]
+  node_async_handler["AsyncContinuationJobHandler<br/>job handler"]
+end
+
+node_process_engine -->|"startProcessInstanceByKey"| node_start_cmd
+node_start_cmd -->|"new instance execution"| node_execution_entity
+node_engine_config -->|"initCommandExecutors"| node_base_config
+node_base_config -->|"default chain"| node_ctx_interceptor
+node_ctx_interceptor -->|"create / reuse"| node_command_context
+node_ctx_interceptor -->|"last interceptor"| node_command_invoker
+node_command_invoker -->|"planOperation&#40;command&#41;"| node_agenda
+node_agenda -.->|"extends"| node_abstract_agenda
+node_abstract_agenda -->|"poll&#40;&#41; Runnable"| node_abstract_operation
+node_agenda -->|"planContinueProcessOperation"| node_continue_op
+node_agenda -->|"planTakeOutgoingSequenceFlows"| node_outgoing_op
+node_command_invoker -->|"involved executions pass"| node_inactive_op
+node_abstract_operation -->|"getCurrentFlowElement"| node_execution_entity
+node_continue_op -->|"behavior.execute&#40;&#41;"| node_flow_node_behavior
+node_flow_node_behavior -->|"leave&#40;&#41;"| node_bpmn_behavior
+node_bpmn_behavior -->|"performDefaultOutgoingBehavior"| node_outgoing_op
+node_continue_op -->|"multi-instance branch"| node_mi_behavior
+node_continue_op -->|"async continuation job"| node_job_manager
+node_outgoing_op -->|"createChildExecution"| node_execution_manager
+node_execution_manager -->|"insert"| node_execution_entity
+node_execution_entity -->|"put&#40;entity, storeState&#41;"| node_entity_cache
+node_entity_cache -->|"determineUpdatedObjects"| node_db_sql_session
+node_db_sql_session -->|"mapStatement / order"| node_db_session_factory
+node_db_sql_session -->|"sqlSession.update"| node_execution_mapping
+node_db_session_factory -->|"DDL at boot"| node_engine_sql
+node_db_session_factory -->|"DDL at boot"| node_common_sql
+node_command_context -->|"flushSessions&#40;&#41;"| node_db_sql_session
+node_abstract_executor -.->|"start&#40;&#41;"| node_async_executor
+node_async_executor -->|"defaults"| node_async_config
+node_async_executor -->|"new Thread"| node_acquire_runnable
+node_acquire_runnable -->|"remainingCapacity"| node_acquire_cmd
+node_acquire_cmd -->|"findJobsToExecute"| node_job_manager
+node_async_executor -->|"taskExecutor.execute"| node_execute_runnable
+node_execute_runnable -->|"lock / unacquire"| node_job_manager
+node_execute_runnable -->|"HANDLER_TYPE_"| node_async_handler
+node_async_handler -->|"planContinueProcessSynchronous"| node_continue_op
+node_job_manager -.->|"job row references execution"| node_execution_entity
+
+click node_process_engine "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/ProcessEngineImpl.java"
+click node_start_cmd "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceCmd.java"
+click node_engine_config "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java"
+click node_base_config "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java"
+click node_ctx_interceptor "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContextInterceptor.java"
+click node_command_context "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java"
+click node_command_invoker "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java"
+click node_abstract_agenda "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/agenda/AbstractAgenda.java"
+click node_agenda "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/DefaultFlowableEngineAgenda.java"
+click node_abstract_operation "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/AbstractOperation.java"
+click node_continue_op "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ContinueProcessOperation.java"
+click node_outgoing_op "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TakeOutgoingSequenceFlowsOperation.java"
+click node_inactive_op "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ExecuteInactiveBehaviorsOperation.java"
+click node_flow_node_behavior "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/FlowNodeActivityBehavior.java"
+click node_bpmn_behavior "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BpmnActivityBehavior.java"
+click node_mi_behavior "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java"
+click node_execution_entity "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityImpl.java"
+click node_execution_manager "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java"
+click node_entity_cache "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/cache/EntityCacheImpl.java"
+click node_db_sql_session "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java"
+click node_db_session_factory "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSessionFactory.java"
+click node_execution_mapping "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/resources/org/flowable/db/mapping/entity/Execution.xml"
+click node_common_sql "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine-common/src/main/resources/org/flowable/common/db/create/flowable.postgres.create.common.sql"
+click node_engine_sql "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/resources/org/flowable/db/create/flowable.postgres.create.engine.sql"
+click node_async_executor "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultAsyncJobExecutor.java"
+click node_abstract_executor "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AbstractAsyncExecutor.java"
+click node_async_config "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobExecutorConfiguration.java"
+click node_acquire_runnable "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AcquireAsyncJobsDueRunnable.java"
+click node_acquire_cmd "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireJobsCmd.java"
+click node_execute_runnable "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java"
+click node_job_manager "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java"
+click node_async_handler "https://github.com/flowable/flowable-engine/blob/main/modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/AsyncContinuationJobHandler.java"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_process_engine,node_start_cmd,node_async_executor,node_abstract_executor,node_async_config,node_acquire_runnable,node_acquire_cmd,node_execute_runnable,node_job_manager,node_async_handler toneBlue
+class node_engine_config,node_base_config,node_ctx_interceptor,node_command_context,node_command_invoker toneAmber
+class node_abstract_agenda,node_agenda,node_abstract_operation,node_continue_op,node_outgoing_op,node_inactive_op toneMint
+class node_flow_node_behavior,node_bpmn_behavior,node_mi_behavior toneRose
+class node_execution_entity,node_execution_manager toneIndigo
+class node_entity_cache,node_db_sql_session,node_db_session_factory,node_execution_mapping,node_common_sql,node_engine_sql toneTeal
