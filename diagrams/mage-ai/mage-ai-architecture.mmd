@@ -1,0 +1,142 @@
+flowchart TD
+
+subgraph group_intake["HTTP intake"]
+  node_api_server["Tornado app<br/>web application"]
+  node_block_run_resource["BlockRunResource<br/>rest resource"]
+  node_scheduler_resource["SchedulerResource<br/>control endpoint"]
+end
+
+subgraph group_sched["Scheduler and triggers"]
+  node_scheduler_manager{{"SchedulerManager<br/>process supervisor"}}
+  node_loop_trigger["LoopTimeTrigger<br/>interval loop"]
+  node_time_trigger["TimeTrigger<br/>tick adapter"]
+  node_trigger_api["Code trigger<br/>code entrypoint"]
+  node_trigger_utils["create_and_start_run<br/>helper"]
+  node_event_matcher["EventMatcher<br/>pattern match"]
+  node_backfill_service["start_backfill<br/>date fan out"]
+end
+
+subgraph group_state["Postgres state"]
+  node_schedule_row["Schedule row<br/>durable config"]
+  node_run_row["Run row<br/>durable run"]
+  node_block_run_row["Block run row<br/>durable step"]
+  node_base_model["BaseModel<br/>declarative base"]
+  node_db_session[("DBConnection<br/>session factory")]
+  node_db_locks["create_db_lock<br/>advisory lock"]
+  node_migrations["Alembic env<br/>schema upgrade"]
+end
+
+subgraph group_queue["Queue and workers"]
+  node_job_manager["JobManager<br/>job naming"]
+  node_queue_factory["QueueFactory<br/>singleton"]
+  node_process_queue{{"ProcessQueue<br/>worker pool"}}
+  node_celery_queue["CeleryQueue<br/>broker mode"]
+  node_exec_proc_manager["ExecutionProcessManager<br/>process registry"]
+end
+
+subgraph group_exec["Block runtime"]
+  node_block_executor{{"BlockExecutor<br/>execution harness"}}
+  node_block_module["Block<br/>[__init__.py]"]
+  node_block_types["BLOCK_TYPE_TO_CLASS<br/>type map"]
+  node_dynamic_block["Dynamic block<br/>fan out model"]
+  node_decorators["Block decorators<br/>static stubs"]
+end
+
+subgraph group_coord["Locks, limits and history"]
+  node_concurrency["ConcurrencyConfig<br/>limit policy"]
+  node_dist_lock["DistributedLock<br/>redis lock"]
+  node_status_checker["check_status<br/>upstream probe"]
+  node_notification_config["NotificationConfig<br/>alert routing"]
+  node_monitor_stats["MonitorStats<br/>history query"]
+end
+
+node_api_server -->|"child process"| node_scheduler_manager
+node_api_server -->|"route"| node_block_run_resource
+node_api_server -->|"route"| node_scheduler_resource
+node_api_server -->|"dashboard query"| node_monitor_stats
+node_scheduler_resource -->|"start or stop"| node_scheduler_manager
+node_block_run_resource -->|"reads"| node_block_run_row
+node_block_run_resource -->|"joins"| node_run_row
+node_trigger_api -->|"starts run"| node_trigger_utils
+node_trigger_api -->|"fetch or create"| node_schedule_row
+node_trigger_utils -->|"insert"| node_run_row
+node_trigger_utils -->|"activates"| node_schedule_row
+node_scheduler_manager -->|"runs"| node_loop_trigger
+node_loop_trigger -->|"tick"| node_time_trigger
+node_time_trigger -->|"due check"| node_schedule_row
+node_time_trigger -->|"matcher pass"| node_event_matcher
+node_event_matcher -->|"matched rows"| node_schedule_row
+node_backfill_service -->|"once schedule"| node_schedule_row
+node_backfill_service -->|"one per date"| node_run_row
+node_schedule_row -->|"creates"| node_run_row
+node_run_row -->|"one per block"| node_block_run_row
+node_run_row -->|"enqueue"| node_job_manager
+node_run_row -->|"limit check"| node_concurrency
+node_concurrency -->|"wait or skip"| node_job_manager
+node_concurrency -->|"block limit"| node_block_run_row
+node_job_manager -->|"get queue"| node_queue_factory
+node_queue_factory -->|"default"| node_process_queue
+node_queue_factory -->|"celery config"| node_celery_queue
+node_process_queue -->|"worker runs"| node_block_executor
+node_exec_proc_manager -->|"cancel kills"| node_process_queue
+node_block_executor -->|"load block"| node_block_module
+node_block_executor -->|"status update"| node_block_run_row
+node_block_module -->|"type map"| node_block_types
+node_block_module -->|"fan out"| node_dynamic_block
+node_block_module -->|"finds handlers"| node_decorators
+node_run_row -->|"inherits"| node_base_model
+node_base_model -->|"scoped session"| node_db_session
+node_db_session -->|"schema"| node_migrations
+node_db_locks -->|"serialises upgrade"| node_migrations
+node_dist_lock -->|"one replica"| node_schedule_row
+node_status_checker -->|"window query"| node_run_row
+node_status_checker -->|"block state"| node_block_run_row
+node_run_row -->|"failure or SLA"| node_notification_config
+node_monitor_stats -->|"aggregates"| node_block_run_row
+
+click node_api_server "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/server/server.py"
+click node_block_run_resource "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/api/resources/BlockRunResource.py"
+click node_scheduler_resource "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/api/resources/SchedulerResource.py"
+click node_scheduler_manager "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/server/scheduler_manager.py"
+click node_loop_trigger "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/triggers/loop_time_trigger.py"
+click node_time_trigger "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/triggers/time_trigger.py"
+click node_trigger_api "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/triggers/api.py"
+click node_trigger_utils "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/triggers/utils.py"
+click node_event_matcher "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/db/models/schedules.py"
+click node_backfill_service "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/backfills/service.py"
+click node_schedule_row "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/db/models/schedules.py"
+click node_run_row "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/db/models/schedules.py"
+click node_block_run_row "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/db/models/schedules.py"
+click node_base_model "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/db/models/base.py"
+click node_db_session "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/db/__init__.py"
+click node_db_locks "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/db/database_manager.py"
+click node_migrations "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/db/migrations/env.py"
+click node_job_manager "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/job_manager.py"
+click node_queue_factory "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/queue/queue_factory.py"
+click node_process_queue "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/queue/process_queue.py"
+click node_celery_queue "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/queue/celery_queue.py"
+click node_exec_proc_manager "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/execution_process_manager.py"
+click node_block_executor "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/data_preparation/executors/block_executor.py"
+click node_block_module "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/data_preparation/models/block/__init__.py"
+click node_block_types "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/data_preparation/models/block/constants.py"
+click node_dynamic_block "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/data_preparation/models/block/dynamic/models.py"
+click node_decorators "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/data_preparation/decorators.py"
+click node_concurrency "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/concurrency.py"
+click node_dist_lock "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/utils/distributed_lock.py"
+click node_status_checker "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/run_status_checker.py"
+click node_notification_config "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/notification/config.py"
+click node_monitor_stats "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/monitor/monitor_stats.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_api_server,node_block_run_resource,node_scheduler_resource toneBlue
+class node_scheduler_manager,node_loop_trigger,node_time_trigger,node_trigger_api,node_trigger_utils,node_event_matcher,node_backfill_service toneAmber
+class node_schedule_row,node_run_row,node_block_run_row,node_base_model,node_db_session,node_db_locks,node_migrations toneMint
+class node_job_manager,node_queue_factory,node_process_queue,node_celery_queue,node_exec_proc_manager toneRose
+class node_block_executor,node_block_module,node_block_types,node_dynamic_block,node_decorators toneIndigo
+class node_concurrency,node_dist_lock,node_status_checker,node_notification_config,node_monitor_stats toneTeal

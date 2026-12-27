@@ -1,0 +1,74 @@
+flowchart TD
+
+subgraph group_intake["API and intake"]
+  node_api_server["Tornado server<br/>web app"]
+  node_trigger_api["Code trigger<br/>python entrypoint"]
+end
+
+subgraph group_sched["Scheduler loop"]
+  node_scheduler_manager{{"SchedulerManager<br/>process supervisor"}}
+  node_loop_trigger["LoopTimeTrigger<br/>fixed interval loop"]
+end
+
+subgraph group_queue["Job queue"]
+  node_job_manager["JobManager<br/>job id factory"]
+  node_process_queue{{"ProcessQueue<br/>multiprocessing pool"}}
+end
+
+subgraph group_exec["Block execution"]
+  node_block_executor{{"BlockExecutor<br/>execution harness"}}
+end
+
+subgraph group_state["Postgres run state"]
+  node_schedule_row["Schedule row<br/>sqlalchemy model"]
+  node_run_row["Run row<br/>sqlalchemy model"]
+  node_block_run_row["Block run row<br/>sqlalchemy model"]
+  node_postgres[("SQL database<br/>durable store")]
+end
+
+subgraph group_coord["Coordination"]
+  node_status_checker["check_status<br/>sensor helper"]
+end
+
+node_api_server -->|"spawns"| node_scheduler_manager
+node_api_server -->|"reads state"| node_run_row
+node_trigger_api -->|"reuses API schedule"| node_schedule_row
+node_scheduler_manager -->|"runs"| node_loop_trigger
+node_loop_trigger -->|"every tick"| node_schedule_row
+node_schedule_row -->|"creates"| node_run_row
+node_run_row -->|"one per block"| node_block_run_row
+node_run_row -->|"enqueues"| node_job_manager
+node_job_manager -->|"job id"| node_process_queue
+node_process_queue -->|"worker picks"| node_block_executor
+node_block_executor -->|"writes status"| node_block_run_row
+node_schedule_row -->|"row commit"| node_postgres
+node_run_row -->|"row commit"| node_postgres
+node_block_run_row -->|"status commit"| node_postgres
+node_status_checker -->|"polls upstream"| node_run_row
+
+click node_api_server "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/server/server.py"
+click node_trigger_api "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/triggers/api.py"
+click node_scheduler_manager "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/server/scheduler_manager.py"
+click node_loop_trigger "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/triggers/loop_time_trigger.py"
+click node_schedule_row "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/db/models/schedules.py"
+click node_job_manager "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/job_manager.py"
+click node_process_queue "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/queue/process_queue.py"
+click node_block_executor "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/data_preparation/executors/block_executor.py"
+click node_run_row "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/db/models/schedules.py"
+click node_block_run_row "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/db/models/schedules.py"
+click node_postgres "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/db/__init__.py"
+click node_status_checker "https://github.com/mage-ai/mage-ai/blob/master/mage_ai/orchestration/run_status_checker.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_api_server,node_trigger_api toneBlue
+class node_scheduler_manager,node_loop_trigger toneAmber
+class node_job_manager,node_process_queue toneMint
+class node_block_executor toneRose
+class node_schedule_row,node_run_row,node_block_run_row,node_postgres toneIndigo
+class node_status_checker toneTeal
