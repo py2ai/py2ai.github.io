@@ -1,0 +1,75 @@
+flowchart TD
+
+subgraph group_edge["Edge and ingest"]
+  node_connect_server["Connect/gRPC server<br/>[server.go]"]
+  node_ingestor["Ingestor<br/>[ingestor_v1.go]"]
+end
+
+subgraph group_core["Postgres core tables"]
+  node_trigger_writer["TriggerWriter<br/>[trigger.go]"]
+  node_core_tables[("v1_task / v1_dag<br/>[queue.sql]")]
+  node_olap_controller["OLAP controller<br/>[controller.go]"]
+  node_olap_tables[("v1_*_olap")]
+end
+
+subgraph group_bus["Message bus"]
+  node_postgres_mq["PostgresMessageQueue<br/>[msgqueue.go]"]
+end
+
+subgraph group_sched["Scheduling"]
+  node_partition["Partition<br/>[partition.go]"]
+  node_scheduler["Scheduler<br/>[scheduler.go]"]
+  node_batch_scheduler["BatchScheduler<br/>[batch_scheduler.go]"]
+end
+
+subgraph group_dispatch["Dispatch to workers"]
+  node_dispatcher["Dispatcher<br/>[server.go]"]
+end
+
+subgraph group_sdk["Worker SDKs"]
+  node_sdk_worker["TS action listener<br/>[action-listener.ts]"]
+end
+
+node_connect_server -->|"EventsService"| node_ingestor
+node_connect_server -->|"Dispatcher routes"| node_dispatcher
+node_ingestor -->|"TriggerFromWorkflowNames"| node_trigger_writer
+node_trigger_writer -->|"INSERT v1_task, v1_dag"| node_core_tables
+node_trigger_writer -->|"task_processing_queue_v2"| node_postgres_mq
+node_postgres_mq -->|"AddMessage / ReadMessages"| node_core_tables
+node_postgres_mq -->|"postAck"| node_scheduler
+node_partition -->|"SetTenants"| node_scheduler
+node_scheduler -->|"Replenish"| node_batch_scheduler
+node_batch_scheduler -->|"assign under SKIP LOCKED"| node_core_tables
+node_scheduler -->|"task-assigned"| node_dispatcher
+node_dispatcher -->|"AssignedAction"| node_sdk_worker
+node_sdk_worker -->|"Heartbeat, action events"| node_dispatcher
+node_postgres_mq -->|"olap_queue_v2"| node_olap_controller
+node_scheduler -->|"monitoring events"| node_olap_controller
+node_olap_controller -->|"CreateTaskEvents"| node_olap_tables
+
+click node_connect_server "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/grpc/server.go"
+click node_ingestor "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/ingestor/ingestor_v1.go"
+click node_trigger_writer "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/controllers/task/trigger/trigger.go"
+click node_core_tables "https://github.com/hatchet-dev/hatchet/blob/main/pkg/repository/sqlcv1/queue.sql"
+click node_postgres_mq "https://github.com/hatchet-dev/hatchet/blob/main/internal/msgqueue/postgres/msgqueue.go"
+click node_olap_controller "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/controllers/olap/controller.go"
+click node_olap_tables "https://github.com/hatchet-dev/hatchet/blob/main/cmd/hatchet-migrate/migrate/migrations/20251015164344_add_payloads_olap.sql"
+click node_partition "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/partition/partition.go"
+click node_scheduler "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/scheduler/v1/scheduler.go"
+click node_batch_scheduler "https://github.com/hatchet-dev/hatchet/blob/main/pkg/scheduling/v1/batch_scheduler.go"
+click node_dispatcher "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/dispatcher/server.go"
+click node_sdk_worker "https://github.com/hatchet-dev/hatchet/blob/main/sdks/typescript/src/clients/dispatcher/action-listener.ts"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_connect_server,node_ingestor toneBlue
+class node_trigger_writer,node_core_tables,node_olap_controller,node_olap_tables toneAmber
+class node_postgres_mq toneMint
+class node_partition,node_scheduler,node_batch_scheduler toneRose
+class node_dispatcher toneIndigo
+class node_sdk_worker toneTeal

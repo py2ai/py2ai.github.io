@@ -1,0 +1,229 @@
+{
+  "owner": "hatchet-dev",
+  "repo": "hatchet",
+  "branch": "main",
+  "groups": [
+    {
+      "id": "edge",
+      "name": "Edge",
+      "label": "Edge and ingest"
+    },
+    {
+      "id": "core",
+      "name": "Core",
+      "label": "Postgres core tables"
+    },
+    {
+      "id": "bus",
+      "name": "Bus",
+      "label": "Message bus"
+    },
+    {
+      "id": "sched",
+      "name": "Sched",
+      "label": "Scheduling"
+    },
+    {
+      "id": "dispatch",
+      "name": "Dispatch",
+      "label": "Dispatch to workers"
+    },
+    {
+      "id": "sdk",
+      "name": "SDK",
+      "label": "Worker SDKs"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "connect_server",
+      "label": "Connect/gRPC server",
+      "path": "internal/services/grpc/server.go",
+      "group": "edge",
+      "groupId": "edge",
+      "shape": "box",
+      "desc": "One http.ServeMux. WithRequestGate runs auth, authz and the rate limiter on headers before any body byte is read."
+    },
+    {
+      "id": "ingestor",
+      "label": "Ingestor",
+      "path": "internal/services/ingestor/ingestor_v1.go",
+      "group": "edge",
+      "groupId": "edge",
+      "shape": "box",
+      "desc": "EventsService handler. Checks the tenant event limit, then hands the event to the trigger writer."
+    },
+    {
+      "id": "trigger_writer",
+      "label": "TriggerWriter",
+      "path": "internal/services/controllers/task/trigger/trigger.go",
+      "group": "core",
+      "groupId": "core",
+      "shape": "box",
+      "desc": "Single transaction that inserts v1_task and v1_dag rows and emits created-task messages."
+    },
+    {
+      "id": "core_tables",
+      "label": "v1_task / v1_dag",
+      "path": "pkg/repository/sqlcv1/queue.sql",
+      "group": "core",
+      "groupId": "core",
+      "shape": "database",
+      "desc": "The OLTP half. Queue items move PENDING to ASSIGNED under FOR UPDATE SKIP LOCKED."
+    },
+    {
+      "id": "postgres_mq",
+      "label": "PostgresMessageQueue",
+      "path": "internal/msgqueue/postgres/msgqueue.go",
+      "group": "bus",
+      "groupId": "bus",
+      "shape": "box",
+      "desc": "MessageQueueItem acts as the broker. A 1s ticker plus LISTEN/NOTIFY wakes the consumer early."
+    },
+    {
+      "id": "olap_controller",
+      "label": "OLAP controller",
+      "path": "internal/services/controllers/olap/controller.go",
+      "group": "core",
+      "groupId": "core",
+      "shape": "box",
+      "desc": "Drains olap_queue_v2 into append-only OLAP tables, retrying 10 times against per-run locks."
+    },
+    {
+      "id": "olap_tables",
+      "label": "v1_*_olap",
+      "path": "cmd/hatchet-migrate/migrate/migrations/20251015164344_add_payloads_olap.sql",
+      "group": "core",
+      "groupId": "core",
+      "shape": "database",
+      "desc": "Range-partitioned by inserted_at. Payloads are INLINE jsonb or EXTERNAL object keys."
+    },
+    {
+      "id": "partition",
+      "label": "Partition",
+      "path": "internal/services/partition/partition.go",
+      "group": "sched",
+      "groupId": "sched",
+      "shape": "box",
+      "desc": "Tenants are leased onto controller, worker and scheduler partitions; 5s heartbeat, 10s rebalance."
+    },
+    {
+      "id": "scheduler",
+      "label": "Scheduler",
+      "path": "internal/services/scheduler/v1/scheduler.go",
+      "group": "sched",
+      "groupId": "sched",
+      "shape": "box",
+      "desc": "gocron fires once a second to refresh the tenant set, then drains pool result channels."
+    },
+    {
+      "id": "batch_scheduler",
+      "label": "BatchScheduler",
+      "path": "pkg/scheduling/v1/batch_scheduler.go",
+      "group": "sched",
+      "groupId": "sched",
+      "shape": "box",
+      "desc": "200ms poll, 20000 item fetch cap and a 4MB buffered payload budget per flush."
+    },
+    {
+      "id": "dispatcher",
+      "label": "Dispatcher",
+      "path": "internal/services/dispatcher/server.go",
+      "group": "dispatch",
+      "groupId": "dispatch",
+      "shape": "box",
+      "desc": "Listen and ListenV2 server streams push AssignedAction frames at workers and fence sessions by id."
+    },
+    {
+      "id": "sdk_worker",
+      "label": "TS action listener",
+      "path": "sdks/typescript/src/clients/dispatcher/action-listener.ts",
+      "group": "sdk",
+      "groupId": "sdk",
+      "shape": "box",
+      "desc": "nice-grpc server stream, 5s retry interval, 20 retries, silent V2 to V1 fallback on UNIMPLEMENTED."
+    }
+  ],
+  "edges": [
+    {
+      "from": "connect_server",
+      "to": "ingestor",
+      "label": "EventsService"
+    },
+    {
+      "from": "connect_server",
+      "to": "dispatcher",
+      "label": "Dispatcher routes"
+    },
+    {
+      "from": "ingestor",
+      "to": "trigger_writer",
+      "label": "TriggerFromWorkflowNames"
+    },
+    {
+      "from": "trigger_writer",
+      "to": "core_tables",
+      "label": "INSERT v1_task, v1_dag"
+    },
+    {
+      "from": "trigger_writer",
+      "to": "postgres_mq",
+      "label": "task_processing_queue_v2"
+    },
+    {
+      "from": "postgres_mq",
+      "to": "core_tables",
+      "label": "AddMessage / ReadMessages"
+    },
+    {
+      "from": "postgres_mq",
+      "to": "scheduler",
+      "label": "postAck"
+    },
+    {
+      "from": "partition",
+      "to": "scheduler",
+      "label": "SetTenants"
+    },
+    {
+      "from": "scheduler",
+      "to": "batch_scheduler",
+      "label": "Replenish"
+    },
+    {
+      "from": "batch_scheduler",
+      "to": "core_tables",
+      "label": "assign under SKIP LOCKED"
+    },
+    {
+      "from": "scheduler",
+      "to": "dispatcher",
+      "label": "task-assigned"
+    },
+    {
+      "from": "dispatcher",
+      "to": "sdk_worker",
+      "label": "AssignedAction"
+    },
+    {
+      "from": "sdk_worker",
+      "to": "dispatcher",
+      "label": "Heartbeat, action events"
+    },
+    {
+      "from": "postgres_mq",
+      "to": "olap_controller",
+      "label": "olap_queue_v2"
+    },
+    {
+      "from": "scheduler",
+      "to": "olap_controller",
+      "label": "monitoring events"
+    },
+    {
+      "from": "olap_controller",
+      "to": "olap_tables",
+      "label": "CreateTaskEvents"
+    }
+  ]
+}

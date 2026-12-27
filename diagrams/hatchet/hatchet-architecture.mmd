@@ -1,0 +1,150 @@
+flowchart TD
+
+subgraph group_edge["Edge and ingest"]
+  node_grpc_server["Server.handler<br/>[server.go]"]
+  node_grpc_gate["RequestGate<br/>[gate.go]"]
+  node_events_handler["EventsService<br/>[server.go]"]
+  node_ingestor["ingestEventV1<br/>[ingestor_v1.go]"]
+end
+
+subgraph group_bus["Message bus and buffers"]
+  node_msgqueue["Queue interface<br/>[msgqueue.go]"]
+  node_pg_mq["PostgresMessageQueue<br/>[msgqueue.go]"]
+  node_rabbit_pubsub["RabbitMQ pubsub<br/>[pubsub.go]"]
+  node_nats_pubsub["NATS pubsub<br/>[pubsub.go]"]
+  node_sub_buffer["MQSubBuffer<br/>[mq_sub_buffer.go]"]
+  node_op_pool["SerialOperation<br/>[operation.go]"]
+  node_backoff["Exponential backoff<br/>[backoff.go]"]
+end
+
+subgraph group_core["Core tables and SQL"]
+  node_trigger_writer["TriggerWriter<br/>[trigger.go]"]
+  node_mq_sql[("mq.sql<br/>[mq.sql]")]
+  node_queue_sql[("queue.sql<br/>[queue.sql]")]
+  node_lease_sql[("lease.sql<br/>[lease.sql]")]
+end
+
+subgraph group_sched["Scheduling pool"]
+  node_partition["Partition<br/>[partition.go]"]
+  node_scheduler_svc["Scheduler.Start<br/>[scheduler.go]"]
+  node_batch_scheduler["BatchScheduler<br/>[batch_scheduler.go]"]
+  node_queuer["Queuer<br/>[queuer.go]"]
+  node_lease_manager["LeaseManager<br/>[lease_manager.go]"]
+  node_tenant_manager["TenantManager<br/>[tenant_manager.go]"]
+  node_dispatcher_ids["dispatcherIdCache<br/>[dispatcher_ids.go]"]
+end
+
+subgraph group_conc["Concurrency control"]
+  node_conc_strategy["ConcurrencyStrategy<br/>[strategy.go]"]
+  node_conc_index["Concurrency index<br/>[index.go]"]
+end
+
+subgraph group_dispatch["Dispatch and durable streams"]
+  node_dispatcher_svc["DispatcherImpl<br/>[server.go]"]
+  node_dispatcher_v1["V1Dispatcher<br/>[dispatcher_v1.go]"]
+  node_durable_budget["durableTaskBudgets"]
+  node_refresh_buffer["refreshTimeoutBuffer"]
+end
+
+subgraph group_olap["OLAP writer"]
+  node_olap_controller["OLAPControllerImpl<br/>[controller.go]"]
+  node_olap_status["task status updates"]
+  node_olap_analyze["runAnalyze<br/>[analyze.go]"]
+  node_olap_migration[("payloads OLAP DDL")]
+end
+
+subgraph group_sdk["Worker SDKs"]
+  node_ts_listener["TS ActionListener<br/>[action-listener.ts]"]
+  node_py_listener["Python listener"]
+end
+
+node_grpc_server -->|"WithRequestGate"| node_grpc_gate
+node_grpc_server -->|"NewEventsServiceHandler"| node_events_handler
+node_grpc_server -->|"Dispatcher route"| node_dispatcher_svc
+node_grpc_server -->|"V1Dispatcher route"| node_dispatcher_v1
+node_grpc_gate -->|"auth headers"| node_events_handler
+node_events_handler -->|"ingestEventV1"| node_ingestor
+node_ingestor -->|"TriggerFromWorkflowNames"| node_trigger_writer
+node_trigger_writer -->|"CreateDAGs"| node_queue_sql
+node_trigger_writer -->|"SendMessage"| node_msgqueue
+node_msgqueue -->|"backend"| node_pg_mq
+node_msgqueue -->|"backend"| node_rabbit_pubsub
+node_msgqueue -->|"backend"| node_nats_pubsub
+node_pg_mq -->|"AddMessage"| node_mq_sql
+node_pg_mq -->|"ReadMessages"| node_mq_sql
+node_pg_mq -->|"NewOperationPool"| node_op_pool
+node_op_pool -->|"SleepWithExponentialBackoff"| node_backoff
+node_pg_mq -->|"postAck"| node_scheduler_svc
+node_pg_mq -->|"OLAP_QUEUE"| node_sub_buffer
+node_sub_buffer -->|"handleBufferedMsgs"| node_olap_controller
+node_partition -->|"tenant assignment"| node_tenant_manager
+node_partition -->|"scheduler partition id"| node_scheduler_svc
+node_scheduler_svc -->|"SetTenants"| node_tenant_manager
+node_scheduler_svc -->|"Tick"| node_batch_scheduler
+node_tenant_manager -->|"Replenish"| node_queuer
+node_queuer -->|"ListQueueItemsForQueue"| node_queue_sql
+node_queuer -->|"Run"| node_conc_strategy
+node_conc_strategy -->|"buildIndex"| node_conc_index
+node_queuer -->|"leases"| node_lease_manager
+node_lease_manager -->|"AcquireOrExtendLeases"| node_lease_sql
+node_scheduler_svc -->|"worker to dispatcher"| node_dispatcher_ids
+node_scheduler_svc -->|"bulk assigned"| node_dispatcher_svc
+node_scheduler_svc -->|"monitoring events"| node_olap_controller
+node_dispatcher_svc -->|"AssignedAction stream"| node_ts_listener
+node_dispatcher_svc -->|"AssignedAction stream"| node_py_listener
+node_ts_listener -->|"Heartbeat"| node_dispatcher_svc
+node_py_listener -->|"durable task stream"| node_dispatcher_v1
+node_dispatcher_v1 -->|"reserve bytes"| node_durable_budget
+node_dispatcher_svc -->|"RefreshTimeout"| node_refresh_buffer
+node_olap_controller -->|"status fold"| node_olap_status
+node_olap_controller -->|"ANALYZE cron"| node_olap_analyze
+node_olap_controller -->|"UpdateTablePartitions"| node_olap_migration
+
+click node_grpc_server "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/grpc/server.go"
+click node_grpc_gate "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/grpc/middleware/gate.go"
+click node_events_handler "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/ingestor/server.go"
+click node_ingestor "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/ingestor/ingestor_v1.go"
+click node_msgqueue "https://github.com/hatchet-dev/hatchet/blob/main/internal/msgqueue/msgqueue.go"
+click node_pg_mq "https://github.com/hatchet-dev/hatchet/blob/main/internal/msgqueue/postgres/msgqueue.go"
+click node_rabbit_pubsub "https://github.com/hatchet-dev/hatchet/blob/main/internal/msgqueue/rabbitmq/pubsub.go"
+click node_nats_pubsub "https://github.com/hatchet-dev/hatchet/blob/main/internal/msgqueue/nats/pubsub.go"
+click node_sub_buffer "https://github.com/hatchet-dev/hatchet/blob/main/internal/msgqueue/mq_sub_buffer.go"
+click node_op_pool "https://github.com/hatchet-dev/hatchet/blob/main/internal/queueutils/operation.go"
+click node_backoff "https://github.com/hatchet-dev/hatchet/blob/main/internal/queueutils/backoff.go"
+click node_trigger_writer "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/controllers/task/trigger/trigger.go"
+click node_mq_sql "https://github.com/hatchet-dev/hatchet/blob/main/pkg/repository/sqlcv1/mq.sql"
+click node_queue_sql "https://github.com/hatchet-dev/hatchet/blob/main/pkg/repository/sqlcv1/queue.sql"
+click node_lease_sql "https://github.com/hatchet-dev/hatchet/blob/main/pkg/repository/sqlcv1/lease.sql"
+click node_partition "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/partition/partition.go"
+click node_scheduler_svc "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/scheduler/v1/scheduler.go"
+click node_batch_scheduler "https://github.com/hatchet-dev/hatchet/blob/main/pkg/scheduling/v1/batch_scheduler.go"
+click node_queuer "https://github.com/hatchet-dev/hatchet/blob/main/pkg/scheduling/v1/queuer.go"
+click node_lease_manager "https://github.com/hatchet-dev/hatchet/blob/main/pkg/scheduling/v1/lease_manager.go"
+click node_tenant_manager "https://github.com/hatchet-dev/hatchet/blob/main/pkg/scheduling/v1/tenant_manager.go"
+click node_dispatcher_ids "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/scheduler/v1/dispatcher_ids.go"
+click node_conc_strategy "https://github.com/hatchet-dev/hatchet/blob/main/pkg/scheduling/v1/concurrency/strategy.go"
+click node_conc_index "https://github.com/hatchet-dev/hatchet/blob/main/pkg/scheduling/v1/concurrency/index.go"
+click node_dispatcher_svc "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/dispatcher/server.go"
+click node_dispatcher_v1 "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/dispatcher/dispatcher_v1.go"
+click node_durable_budget "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/dispatcher/durable_task_budget.go"
+click node_refresh_buffer "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/dispatcher/refresh_timeout_buffer.go"
+click node_olap_controller "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/controllers/olap/controller.go"
+click node_olap_status "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/controllers/olap/process_task_status_updates.go"
+click node_olap_analyze "https://github.com/hatchet-dev/hatchet/blob/main/internal/services/controllers/olap/analyze.go"
+click node_olap_migration "https://github.com/hatchet-dev/hatchet/blob/main/cmd/hatchet-migrate/migrate/migrations/20251015164344_add_payloads_olap.sql"
+click node_ts_listener "https://github.com/hatchet-dev/hatchet/blob/main/sdks/typescript/src/clients/dispatcher/action-listener.ts"
+click node_py_listener "https://github.com/hatchet-dev/hatchet/blob/main/sdks/python/hatchet_sdk/worker/action_listener_process.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_grpc_server,node_grpc_gate,node_events_handler,node_ingestor,node_olap_controller,node_olap_status,node_olap_analyze,node_olap_migration toneBlue
+class node_msgqueue,node_pg_mq,node_rabbit_pubsub,node_nats_pubsub,node_sub_buffer,node_op_pool,node_backoff,node_ts_listener,node_py_listener toneAmber
+class node_trigger_writer,node_mq_sql,node_queue_sql,node_lease_sql toneMint
+class node_partition,node_scheduler_svc,node_batch_scheduler,node_queuer,node_lease_manager,node_tenant_manager,node_dispatcher_ids toneRose
+class node_conc_strategy,node_conc_index toneIndigo
+class node_dispatcher_svc,node_dispatcher_v1,node_durable_budget,node_refresh_buffer toneTeal
