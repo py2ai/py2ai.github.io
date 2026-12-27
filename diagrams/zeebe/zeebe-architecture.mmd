@@ -1,0 +1,138 @@
+flowchart TD
+
+subgraph group_gw_proto["gRPC surface"]
+  node_gw_grpc["GatewayGrpcService"]
+  node_request_mapper["RequestMapper<br/>[RequestMapper.java]"]
+  node_endpoint_mgr["EndpointManager"]
+end
+
+subgraph group_gw_route["Request routing"]
+  node_round_robin{{"RequestDispatchStrategy"}}
+  node_dispatch_hash["HashBasedDispatchStrategy"]
+  node_long_poll["LongPollingActivateJobsHandler"]
+end
+
+subgraph group_part_life["Partition lifecycle"]
+  node_partition_mgr["PartitionManagerImpl"]
+  node_partition["Partition<br/>[Partition.java]"]
+  node_zeebe_partition["ZeebePartition"]
+  node_state_controller[("StateControllerImpl")]
+end
+
+subgraph group_part_trans["Role transition steps"]
+  node_factory["ZeebePartitionFactory"]
+  node_transition_impl["PartitionTransitionImpl"]
+  node_log_stream_step["LogStreamPartitionTransitionStep"]
+  node_sp_step["StreamProcessorTransitionStep"]
+  node_exporter_step["ExporterDirectorPartitionTransitionStep"]
+end
+
+subgraph group_raft_log["Raft log and log stream"]
+  node_raft_server["RaftPartitionServer"]
+  node_raft_ctx["RaftContext<br/>[RaftContext.java]"]
+  node_election_timer{{"RandomizedElectionTimer"}}
+  node_log_appender["ZeebeLogAppender"]
+  node_log_stream["LogStreamImpl<br/>[LogStreamImpl.java]"]
+  node_sequencer["Sequencer<br/>[Sequencer.java]"]
+  node_flow_control["FlowControl<br/>[FlowControl.java]"]
+end
+
+subgraph group_stream["Stream processing"]
+  node_stream_processor["StreamProcessor"]
+  node_processing_sm["ProcessingStateMachine"]
+  node_replay_sm["ReplayStateMachine"]
+end
+
+subgraph group_state["State and snapshots"]
+  node_db_state[("StreamProcessorDbState")]
+  node_key_gen[("DbKeyGenerator")]
+  node_snapshot_director[("AsyncSnapshotDirector")]
+end
+
+subgraph group_export["Exporters"]
+  node_exporter_director["ExporterDirector"]
+  node_exporters_state[("ExportersState")]
+  node_exporter_phase{{"ExporterPhase<br/>[ExporterPhase.java]"}}
+end
+
+node_gw_grpc -->|"protobuf to record"| node_request_mapper
+node_gw_grpc -->|"delegate RPC"| node_endpoint_mgr
+node_request_mapper -->|"business key"| node_dispatch_hash
+node_endpoint_mgr -->|"fallback strategy"| node_round_robin
+node_endpoint_mgr -->|"activateJobs"| node_long_poll
+node_long_poll -->|"retry by key"| node_dispatch_hash
+node_partition_mgr -->|"start partition"| node_partition
+node_partition -->|"startup steps"| node_zeebe_partition
+node_zeebe_partition -->|"role change"| node_transition_impl
+node_state_controller -->|"open state db"| node_zeebe_partition
+node_factory -->|"ordered step list"| node_transition_impl
+node_transition_impl -->|"step 2"| node_log_stream_step
+node_transition_impl -->|"step 12"| node_sp_step
+node_transition_impl -->|"step 17"| node_exporter_step
+node_log_stream_step -->|"open log stream"| node_log_stream
+node_sp_step -->|"install"| node_stream_processor
+node_exporter_step -->|"install"| node_exporter_director
+node_raft_server -->|"term and role"| node_raft_ctx
+node_raft_ctx -->|"election timeout"| node_election_timer
+node_raft_server -->|"committed entries"| node_log_stream
+node_log_stream -->|"one writer"| node_sequencer
+node_sequencer -->|"admission"| node_flow_control
+node_sequencer -->|"append entry"| node_log_appender
+node_log_appender -->|"replicate"| node_raft_ctx
+node_stream_processor -->|"PROCESSING"| node_processing_sm
+node_stream_processor -->|"REPLAY"| node_replay_sm
+node_replay_sm -->|"committed reader"| node_log_stream
+node_processing_sm -->|"uncommitted reader"| node_log_stream
+node_stream_processor -->|"last processed"| node_db_state
+node_stream_processor -->|"allocate keys"| node_key_gen
+node_stream_processor -->|"processed position"| node_snapshot_director
+node_snapshot_director -->|"snapshot state"| node_state_controller
+node_exporter_director -->|"committed records"| node_log_stream
+node_exporter_director -->|"per exporter position"| node_exporters_state
+node_exporter_director -->|"active or passive"| node_exporter_phase
+
+click node_gw_grpc "https://github.com/camunda/zeebe/blob/main/zeebe/gateway-grpc/src/main/java/io/camunda/zeebe/gateway/GatewayGrpcService.java"
+click node_request_mapper "https://github.com/camunda/zeebe/blob/main/zeebe/gateway-grpc/src/main/java/io/camunda/zeebe/gateway/RequestMapper.java"
+click node_endpoint_mgr "https://github.com/camunda/zeebe/blob/main/zeebe/gateway-grpc/src/main/java/io/camunda/zeebe/gateway/EndpointManager.java"
+click node_round_robin "https://github.com/camunda/zeebe/blob/main/zeebe/broker-client/src/main/java/io/camunda/zeebe/broker/client/api/RequestDispatchStrategy.java"
+click node_dispatch_hash "https://github.com/camunda/zeebe/blob/main/zeebe/gateway/src/main/java/io/camunda/zeebe/gateway/impl/broker/HashBasedDispatchStrategy.java"
+click node_long_poll "https://github.com/camunda/zeebe/blob/main/zeebe/gateway/src/main/java/io/camunda/zeebe/gateway/impl/job/LongPollingActivateJobsHandler.java"
+click node_partition_mgr "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/partitioning/PartitionManagerImpl.java"
+click node_partition "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/partitioning/Partition.java"
+click node_zeebe_partition "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/partitions/ZeebePartition.java"
+click node_state_controller "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/partitions/impl/StateControllerImpl.java"
+click node_factory "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/partitioning/startup/ZeebePartitionFactory.java"
+click node_transition_impl "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/partitions/impl/PartitionTransitionImpl.java"
+click node_log_stream_step "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/partitions/impl/steps/LogStreamPartitionTransitionStep.java"
+click node_sp_step "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/partitions/impl/steps/StreamProcessorTransitionStep.java"
+click node_exporter_step "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/partitions/impl/steps/ExporterDirectorPartitionTransitionStep.java"
+click node_raft_server "https://github.com/camunda/zeebe/blob/main/zeebe/atomix/cluster/src/main/java/io/atomix/raft/partition/impl/RaftPartitionServer.java"
+click node_raft_ctx "https://github.com/camunda/zeebe/blob/main/zeebe/atomix/cluster/src/main/java/io/atomix/raft/impl/RaftContext.java"
+click node_election_timer "https://github.com/camunda/zeebe/blob/main/zeebe/atomix/cluster/src/main/java/io/atomix/raft/impl/RandomizedElectionTimer.java"
+click node_log_appender "https://github.com/camunda/zeebe/blob/main/zeebe/atomix/cluster/src/main/java/io/atomix/raft/zeebe/ZeebeLogAppender.java"
+click node_log_stream "https://github.com/camunda/zeebe/blob/main/zeebe/logstreams/src/main/java/io/camunda/zeebe/logstreams/impl/log/LogStreamImpl.java"
+click node_sequencer "https://github.com/camunda/zeebe/blob/main/zeebe/logstreams/src/main/java/io/camunda/zeebe/logstreams/impl/log/Sequencer.java"
+click node_flow_control "https://github.com/camunda/zeebe/blob/main/zeebe/logstreams/src/main/java/io/camunda/zeebe/logstreams/impl/flowcontrol/FlowControl.java"
+click node_stream_processor "https://github.com/camunda/zeebe/blob/main/zeebe/stream-platform/src/main/java/io/camunda/zeebe/stream/impl/StreamProcessor.java"
+click node_processing_sm "https://github.com/camunda/zeebe/blob/main/zeebe/stream-platform/src/main/java/io/camunda/zeebe/stream/impl/ProcessingStateMachine.java"
+click node_replay_sm "https://github.com/camunda/zeebe/blob/main/zeebe/stream-platform/src/main/java/io/camunda/zeebe/stream/impl/ReplayStateMachine.java"
+click node_db_state "https://github.com/camunda/zeebe/blob/main/zeebe/stream-platform/src/main/java/io/camunda/zeebe/stream/impl/state/StreamProcessorDbState.java"
+click node_key_gen "https://github.com/camunda/zeebe/blob/main/zeebe/stream-platform/src/main/java/io/camunda/zeebe/stream/impl/state/DbKeyGenerator.java"
+click node_snapshot_director "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/partitions/impl/AsyncSnapshotDirector.java"
+click node_exporter_director "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/exporter/stream/ExporterDirector.java"
+click node_exporters_state "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/exporter/stream/ExportersState.java"
+click node_exporter_phase "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/exporter/stream/ExporterPhase.java"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_gw_grpc,node_request_mapper,node_endpoint_mgr,node_db_state,node_key_gen,node_snapshot_director toneBlue
+class node_round_robin,node_dispatch_hash,node_long_poll,node_exporter_director,node_exporters_state,node_exporter_phase toneAmber
+class node_partition_mgr,node_partition,node_zeebe_partition,node_state_controller toneMint
+class node_factory,node_transition_impl,node_log_stream_step,node_sp_step,node_exporter_step toneRose
+class node_raft_server,node_raft_ctx,node_election_timer,node_log_appender,node_log_stream,node_sequencer,node_flow_control toneIndigo
+class node_stream_processor,node_processing_sm,node_replay_sm toneTeal

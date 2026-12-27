@@ -1,0 +1,219 @@
+{
+  "owner": "camunda",
+  "repo": "zeebe",
+  "branch": "main",
+  "groups": [
+    {
+      "id": "edge",
+      "name": "Edge",
+      "label": "gRPC gateway"
+    },
+    {
+      "id": "broker",
+      "name": "Broker",
+      "label": "Broker and partition lifecycle"
+    },
+    {
+      "id": "log",
+      "name": "Log",
+      "label": "Replicated log and consensus"
+    },
+    {
+      "id": "stream",
+      "name": "Stream",
+      "label": "Stream processing"
+    },
+    {
+      "id": "state",
+      "name": "State",
+      "label": "State and snapshots"
+    },
+    {
+      "id": "export",
+      "name": "Export",
+      "label": "Exporters"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "gw_grpc",
+      "label": "GatewayGrpcService",
+      "path": "zeebe/gateway-grpc/src/main/java/io/camunda/zeebe/gateway/GatewayGrpcService.java",
+      "group": "edge",
+      "groupId": "edge",
+      "shape": "box",
+      "desc": "Generated gRPC entry point for the Zeebe client protocol. Every RPC, from activateJobs to createProcessInstance, is one method delegating to the endpoint manager."
+    },
+    {
+      "id": "endpoint_mgr",
+      "label": "EndpointManager",
+      "path": "zeebe/gateway-grpc/src/main/java/io/camunda/zeebe/gateway/EndpointManager.java",
+      "group": "edge",
+      "groupId": "edge",
+      "shape": "box",
+      "desc": "Turns a protobuf request into a broker request, chooses a partition and retries when the response says the leader moved."
+    },
+    {
+      "id": "dispatch_hash",
+      "label": "HashBasedDispatchStrategy",
+      "path": "zeebe/gateway/src/main/java/io/camunda/zeebe/gateway/impl/broker/HashBasedDispatchStrategy.java",
+      "group": "edge",
+      "groupId": "edge",
+      "shape": "box",
+      "desc": "Maps a business key to a partition with the cluster routing state's HashMod rule, so all commands for one process instance land on the same log."
+    },
+    {
+      "id": "zeebe_partition",
+      "label": "ZeebePartition",
+      "path": "zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/partitions/ZeebePartition.java",
+      "group": "broker",
+      "groupId": "broker",
+      "shape": "box",
+      "desc": "Actor that owns one partition on one broker. On a role change it pauses or resumes processing and re-runs the transition steps."
+    },
+    {
+      "id": "transition_impl",
+      "label": "PartitionTransitionImpl",
+      "path": "zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/partitions/impl/PartitionTransitionImpl.java",
+      "group": "broker",
+      "groupId": "broker",
+      "shape": "box",
+      "desc": "Serializes role transitions: each transition runs the ordered step list for the new term and role, and the next one is queued behind it."
+    },
+    {
+      "id": "raft_server",
+      "label": "RaftPartitionServer",
+      "path": "zeebe/atomix/cluster/src/main/java/io/atomix/raft/partition/impl/RaftPartitionServer.java",
+      "group": "log",
+      "groupId": "log",
+      "shape": "box",
+      "desc": "One Atomix Raft group per partition. Bootstrapping or joining is a Raft configuration change, so a partition is a replicated log with an elected leader."
+    },
+    {
+      "id": "election_timer",
+      "label": "RandomizedElectionTimer",
+      "path": "zeebe/atomix/cluster/src/main/java/io/atomix/raft/impl/RandomizedElectionTimer.java",
+      "group": "log",
+      "groupId": "log",
+      "shape": "hexagon",
+      "desc": "Schedules the election timeout with jitter added to the configured duration, so followers do not all campaign in the same millisecond."
+    },
+    {
+      "id": "log_stream",
+      "label": "LogStreamImpl",
+      "path": "zeebe/logstreams/src/main/java/io/camunda/zeebe/logstreams/impl/log/LogStreamImpl.java",
+      "group": "log",
+      "groupId": "log",
+      "shape": "box",
+      "desc": "The partition's append-only log as the engine sees it: readers on committed and uncommitted positions, plus awaiter lists that wake them."
+    },
+    {
+      "id": "sequencer",
+      "label": "Sequencer",
+      "path": "zeebe/logstreams/src/main/java/io/camunda/zeebe/logstreams/impl/log/Sequencer.java",
+      "group": "log",
+      "groupId": "log",
+      "shape": "box",
+      "desc": "Serializes concurrent writes under one lock and assigns the contiguous positions that later become record positions."
+    },
+    {
+      "id": "stream_processor",
+      "label": "StreamProcessor",
+      "path": "zeebe/stream-platform/src/main/java/io/camunda/zeebe/stream/impl/StreamProcessor.java",
+      "group": "stream",
+      "groupId": "stream",
+      "shape": "box",
+      "desc": "Actor that replays the log from the snapshot position, then processes records and writes their follow-up events back into the same log."
+    },
+    {
+      "id": "snapshot_director",
+      "label": "AsyncSnapshotDirector",
+      "path": "zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/partitions/impl/AsyncSnapshotDirector.java",
+      "group": "state",
+      "groupId": "state",
+      "shape": "database",
+      "desc": "Takes a snapshot of the state database only once every record at or below the position is committed, which is what makes restart cheap."
+    },
+    {
+      "id": "exporter_director",
+      "label": "ExporterDirector",
+      "path": "zeebe/broker/src/main/java/io/camunda/zeebe/broker/exporter/stream/ExporterDirector.java",
+      "group": "export",
+      "groupId": "export",
+      "shape": "box",
+      "desc": "Actor that reads committed records and feeds them to each configured exporter, tracking a per-exporter position so restarts resume where they stopped."
+    }
+  ],
+  "edges": [
+    {
+      "from": "gw_grpc",
+      "to": "endpoint_mgr",
+      "label": "one handler per RPC"
+    },
+    {
+      "from": "endpoint_mgr",
+      "to": "dispatch_hash",
+      "label": "pick a partition"
+    },
+    {
+      "from": "dispatch_hash",
+      "to": "zeebe_partition",
+      "label": "command to leader"
+    },
+    {
+      "from": "zeebe_partition",
+      "to": "transition_impl",
+      "label": "role change"
+    },
+    {
+      "from": "transition_impl",
+      "to": "stream_processor",
+      "label": "install processor"
+    },
+    {
+      "from": "transition_impl",
+      "to": "exporter_director",
+      "label": "start exporter"
+    },
+    {
+      "from": "zeebe_partition",
+      "to": "raft_server",
+      "label": "bootstrap or join"
+    },
+    {
+      "from": "raft_server",
+      "to": "election_timer",
+      "label": "leader timeout"
+    },
+    {
+      "from": "log_stream",
+      "to": "sequencer",
+      "label": "serialize appends"
+    },
+    {
+      "from": "sequencer",
+      "to": "raft_server",
+      "label": "replicate entry"
+    },
+    {
+      "from": "stream_processor",
+      "to": "log_stream",
+      "label": "read records"
+    },
+    {
+      "from": "stream_processor",
+      "to": "snapshot_director",
+      "label": "processed position"
+    },
+    {
+      "from": "snapshot_director",
+      "to": "stream_processor",
+      "label": "recover from snapshot"
+    },
+    {
+      "from": "exporter_director",
+      "to": "log_stream",
+      "label": "replay committed records"
+    }
+  ]
+}

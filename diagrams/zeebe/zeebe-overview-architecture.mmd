@@ -1,0 +1,73 @@
+flowchart TD
+
+subgraph group_edge["gRPC gateway"]
+  node_gw_grpc["GatewayGrpcService"]
+  node_endpoint_mgr["EndpointManager"]
+  node_dispatch_hash["HashBasedDispatchStrategy"]
+end
+
+subgraph group_broker["Broker and partition lifecycle"]
+  node_zeebe_partition["ZeebePartition"]
+  node_transition_impl["PartitionTransitionImpl"]
+end
+
+subgraph group_log["Replicated log and consensus"]
+  node_raft_server["RaftPartitionServer"]
+  node_election_timer{{"RandomizedElectionTimer"}}
+  node_log_stream["LogStreamImpl<br/>[LogStreamImpl.java]"]
+  node_sequencer["Sequencer<br/>[Sequencer.java]"]
+end
+
+subgraph group_stream["Stream processing"]
+  node_stream_processor["StreamProcessor"]
+end
+
+subgraph group_state["State and snapshots"]
+  node_snapshot_director[("AsyncSnapshotDirector")]
+end
+
+subgraph group_export["Exporters"]
+  node_exporter_director["ExporterDirector"]
+end
+
+node_gw_grpc -->|"one handler per RPC"| node_endpoint_mgr
+node_endpoint_mgr -->|"pick a partition"| node_dispatch_hash
+node_dispatch_hash -->|"command to leader"| node_zeebe_partition
+node_zeebe_partition -->|"role change"| node_transition_impl
+node_transition_impl -->|"install processor"| node_stream_processor
+node_transition_impl -->|"start exporter"| node_exporter_director
+node_zeebe_partition -->|"bootstrap or join"| node_raft_server
+node_raft_server -->|"leader timeout"| node_election_timer
+node_log_stream -->|"serialize appends"| node_sequencer
+node_sequencer -->|"replicate entry"| node_raft_server
+node_stream_processor -->|"read records"| node_log_stream
+node_stream_processor -->|"processed position"| node_snapshot_director
+node_snapshot_director -->|"recover from snapshot"| node_stream_processor
+node_exporter_director -->|"replay committed records"| node_log_stream
+
+click node_gw_grpc "https://github.com/camunda/zeebe/blob/main/zeebe/gateway-grpc/src/main/java/io/camunda/zeebe/gateway/GatewayGrpcService.java"
+click node_endpoint_mgr "https://github.com/camunda/zeebe/blob/main/zeebe/gateway-grpc/src/main/java/io/camunda/zeebe/gateway/EndpointManager.java"
+click node_dispatch_hash "https://github.com/camunda/zeebe/blob/main/zeebe/gateway/src/main/java/io/camunda/zeebe/gateway/impl/broker/HashBasedDispatchStrategy.java"
+click node_zeebe_partition "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/partitions/ZeebePartition.java"
+click node_transition_impl "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/partitions/impl/PartitionTransitionImpl.java"
+click node_raft_server "https://github.com/camunda/zeebe/blob/main/zeebe/atomix/cluster/src/main/java/io/atomix/raft/partition/impl/RaftPartitionServer.java"
+click node_election_timer "https://github.com/camunda/zeebe/blob/main/zeebe/atomix/cluster/src/main/java/io/atomix/raft/impl/RandomizedElectionTimer.java"
+click node_log_stream "https://github.com/camunda/zeebe/blob/main/zeebe/logstreams/src/main/java/io/camunda/zeebe/logstreams/impl/log/LogStreamImpl.java"
+click node_sequencer "https://github.com/camunda/zeebe/blob/main/zeebe/logstreams/src/main/java/io/camunda/zeebe/logstreams/impl/log/Sequencer.java"
+click node_stream_processor "https://github.com/camunda/zeebe/blob/main/zeebe/stream-platform/src/main/java/io/camunda/zeebe/stream/impl/StreamProcessor.java"
+click node_snapshot_director "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/system/partitions/impl/AsyncSnapshotDirector.java"
+click node_exporter_director "https://github.com/camunda/zeebe/blob/main/zeebe/broker/src/main/java/io/camunda/zeebe/broker/exporter/stream/ExporterDirector.java"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_gw_grpc,node_endpoint_mgr,node_dispatch_hash toneBlue
+class node_zeebe_partition,node_transition_impl toneAmber
+class node_raft_server,node_election_timer,node_log_stream,node_sequencer toneMint
+class node_stream_processor toneRose
+class node_snapshot_director toneIndigo
+class node_exporter_director toneTeal
