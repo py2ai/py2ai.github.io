@@ -1,0 +1,134 @@
+flowchart TD
+
+subgraph group_reg["Registry and membership"]
+  node_server_identity["ServerIdentity"]
+  node_master_registry_client["MasterRegistryClient"]
+  node_worker_registry_client["WorkerRegistryClient"]
+  node_master_clusters["MasterClusters"]
+  node_worker_clusters["WorkerClusters"]
+  node_master_slot_manager["MasterSlotManager"]
+  node_worker_group_notifier["WorkerGroupChangeNotifier"]
+end
+
+subgraph group_slots["Master slots and command intake"]
+  node_master_config["MasterConfig<br/>[MasterConfig.java]"]
+  node_command_fetch_strategy["CommandFetchStrategy"]
+  node_command_engine["CommandEngine<br/>[CommandEngine.java]"]
+  node_id_slot_fetcher["IdSlotBasedCommandFetcher"]
+  node_run_workflow_handler["RunWorkflowCommandHandler"]
+  node_workflow_event_bus_coordinator["WorkflowEventBusCoordinator"]
+end
+
+subgraph group_engine["Workflow engine and DAG"]
+  node_workflow_execution["WorkflowExecution"]
+  node_workflow_execution_factory["WorkflowExecutionFactory"]
+  node_workflow_graph["WorkflowGraph<br/>[WorkflowGraph.java]"]
+  node_topology_visitor["WorkflowGraphTopologyLogicalVisitor"]
+  node_workflow_failover["WorkflowFailover"]
+  node_serial_coordinator["WorkflowSerialCoordinator"]
+end
+
+subgraph group_task["Task lifecycle state machine"]
+  node_task_execution["TaskExecution<br/>[TaskExecution.java]"]
+  node_task_state_action_factory["TaskStateActionFactory"]
+  node_abstract_task_state_action["AbstractTaskStateAction"]
+  node_task_dispatch_state_action["TaskDispatchStateAction"]
+  node_task_success_state_action["TaskSuccessStateAction"]
+end
+
+subgraph group_dispatch["Worker group dispatch"]
+  node_worker_group_dispatcher["WorkerGroupDispatcher"]
+  node_worker_group_coordinator["WorkerGroupDispatcherCoordinator"]
+  node_dispatch_event_bus["TaskDispatchableEventBus"]
+  node_weighted_lb["DynamicWeightedRoundRobinWorkerLoadBalancer"]
+end
+
+subgraph group_worker["Worker runtime and tenancy"]
+  node_worker_config["WorkerConfig<br/>[WorkerConfig.java]"]
+  node_physical_executor["PhysicalTaskExecutor"]
+  node_container_provider["PhysicalTaskExecutorContainerProvider"]
+  node_tenant_utils["TenantUtils<br/>[TenantUtils.java]"]
+end
+
+node_master_registry_client -->|"persistEphemeral"| node_server_identity
+node_worker_registry_client -->|"persistEphemeral"| node_server_identity
+node_master_clusters -->|"fetch local metadata"| node_master_registry_client
+node_worker_clusters -->|"RPC heartbeat"| node_worker_registry_client
+node_master_clusters -->|"normal master list"| node_master_slot_manager
+node_worker_clusters -->|"group snapshot"| node_worker_group_notifier
+node_worker_group_notifier -->|"start or stop groups"| node_worker_group_coordinator
+node_master_config -->|"fetch strategy"| node_command_engine
+node_command_fetch_strategy -->|"idStep, fetchSize"| node_id_slot_fetcher
+node_master_slot_manager -->|"slot window"| node_id_slot_fetcher
+node_command_engine -->|"fetchCommands&#40;&#41;"| node_id_slot_fetcher
+node_command_engine -->|"bootstrapCommand"| node_run_workflow_handler
+node_run_workflow_handler -->|"create execution"| node_workflow_execution_factory
+node_workflow_execution_factory -->|"builds"| node_workflow_execution
+node_command_engine -->|"register bus"| node_workflow_event_bus_coordinator
+node_workflow_event_bus_coordinator -->|"one bus each"| node_workflow_execution
+node_workflow_execution -->|"DAG of task definitions"| node_workflow_graph
+node_workflow_graph -->|"in-degree traversal"| node_topology_visitor
+node_topology_visitor -->|"runnable task names"| node_task_execution
+node_workflow_execution -->|"serial queue"| node_serial_coordinator
+node_workflow_failover -->|"take over"| node_workflow_execution
+node_workflow_failover -->|"member lost"| node_master_clusters
+node_task_state_action_factory -->|"delegates to"| node_abstract_task_state_action
+node_task_state_action_factory -->|"DISPATCH"| node_task_dispatch_state_action
+node_task_state_action_factory -->|"SUCCESS"| node_task_success_state_action
+node_task_dispatch_state_action -->|"queue the task"| node_worker_group_coordinator
+node_worker_group_coordinator -->|"computeIfAbsent"| node_worker_group_dispatcher
+node_worker_group_dispatcher -->|"DelayQueue take&#40;&#41;"| node_dispatch_event_bus
+node_worker_group_dispatcher -->|"choose worker"| node_weighted_lb
+node_weighted_lb -->|"healthy candidates"| node_worker_clusters
+node_weighted_lb -->|"RPC dispatch"| node_physical_executor
+node_physical_executor -->|"thread slot"| node_container_provider
+node_physical_executor -->|"resolve tenant"| node_tenant_utils
+node_worker_config -->|"listen port, weights"| node_physical_executor
+node_physical_executor -->|"terminal event"| node_task_success_state_action
+
+click node_server_identity "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-common/src/main/java/org/apache/dolphinscheduler/common/model/ServerIdentity.java"
+click node_master_registry_client "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/registry/MasterRegistryClient.java"
+click node_worker_registry_client "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-worker/src/main/java/org/apache/dolphinscheduler/server/worker/registry/WorkerRegistryClient.java"
+click node_master_clusters "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/cluster/MasterClusters.java"
+click node_worker_clusters "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/cluster/WorkerClusters.java"
+click node_master_slot_manager "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/cluster/MasterSlotManager.java"
+click node_worker_group_notifier "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/cluster/WorkerGroupChangeNotifier.java"
+click node_master_config "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/config/MasterConfig.java"
+click node_command_fetch_strategy "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/config/CommandFetchStrategy.java"
+click node_command_engine "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/command/CommandEngine.java"
+click node_id_slot_fetcher "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/command/IdSlotBasedCommandFetcher.java"
+click node_run_workflow_handler "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/command/handler/RunWorkflowCommandHandler.java"
+click node_workflow_event_bus_coordinator "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/WorkflowEventBusCoordinator.java"
+click node_workflow_execution "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/workflow/execution/WorkflowExecution.java"
+click node_workflow_execution_factory "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/workflow/execution/WorkflowExecutionFactory.java"
+click node_workflow_graph "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/graph/WorkflowGraph.java"
+click node_topology_visitor "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/graph/WorkflowGraphTopologyLogicalVisitor.java"
+click node_workflow_failover "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/failover/WorkflowFailover.java"
+click node_serial_coordinator "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/workflow/serial/WorkflowSerialCoordinator.java"
+click node_task_execution "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/task/execution/TaskExecution.java"
+click node_task_state_action_factory "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/task/statemachine/TaskStateActionFactory.java"
+click node_abstract_task_state_action "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/task/statemachine/AbstractTaskStateAction.java"
+click node_task_dispatch_state_action "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/task/statemachine/TaskDispatchStateAction.java"
+click node_task_success_state_action "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/task/statemachine/TaskSuccessStateAction.java"
+click node_worker_group_dispatcher "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/task/dispatcher/WorkerGroupDispatcher.java"
+click node_worker_group_coordinator "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/task/dispatcher/WorkerGroupDispatcherCoordinator.java"
+click node_dispatch_event_bus "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/engine/task/dispatcher/TaskDispatchableEventBus.java"
+click node_weighted_lb "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-master/src/main/java/org/apache/dolphinscheduler/server/master/cluster/loadbalancer/DynamicWeightedRoundRobinWorkerLoadBalancer.java"
+click node_worker_config "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-worker/src/main/java/org/apache/dolphinscheduler/server/worker/config/WorkerConfig.java"
+click node_physical_executor "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-worker/src/main/java/org/apache/dolphinscheduler/server/worker/executor/PhysicalTaskExecutor.java"
+click node_container_provider "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-worker/src/main/java/org/apache/dolphinscheduler/server/worker/executor/PhysicalTaskExecutorContainerProvider.java"
+click node_tenant_utils "https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-worker/src/main/java/org/apache/dolphinscheduler/server/worker/utils/TenantUtils.java"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_server_identity,node_master_registry_client,node_worker_registry_client,node_master_clusters,node_worker_clusters,node_master_slot_manager,node_worker_group_notifier toneBlue
+class node_master_config,node_command_fetch_strategy,node_command_engine,node_id_slot_fetcher,node_run_workflow_handler,node_workflow_event_bus_coordinator toneAmber
+class node_workflow_execution,node_workflow_execution_factory,node_workflow_graph,node_topology_visitor,node_workflow_failover,node_serial_coordinator toneMint
+class node_task_execution,node_task_state_action_factory,node_abstract_task_state_action,node_task_dispatch_state_action,node_task_success_state_action toneRose
+class node_worker_group_dispatcher,node_worker_group_coordinator,node_dispatch_event_bus,node_weighted_lb toneIndigo
+class node_worker_config,node_physical_executor,node_container_provider,node_tenant_utils toneTeal
