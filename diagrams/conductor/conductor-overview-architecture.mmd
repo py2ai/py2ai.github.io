@@ -1,0 +1,71 @@
+flowchart TD
+
+subgraph group_entry["REST entry points"]
+  node_workflow_resource["WorkflowResource<br/>Spring controller"]
+end
+
+subgraph group_decider["Decider loop"]
+  node_workflow_executor["WorkflowExecutor<br/>engine entry"]
+  node_decider_service["DeciderService<br/>state evaluator"]
+  node_task_mapper["TaskMapper<br/>type dispatch"]
+end
+
+subgraph group_systasks["System task workers"]
+  node_system_task_registry["SystemTaskRegistry<br/>task registry"]
+  node_system_task_worker["SystemTaskWorker<br/>polling loop"]
+  node_async_executor["AsyncSystemTaskExecutor<br/>task runner"]
+end
+
+subgraph group_reconcile["Reconciliation sweepers"]
+  node_workflow_reconciler["WorkflowReconciler<br/>scheduled poller"]
+  node_workflow_sweeper["WorkflowSweeper<br/>re-evaluator"]
+end
+
+subgraph group_store["Storage and queues"]
+  node_execution_dao_facade[("ExecutionDAOFacade<br/>repository facade")]
+  node_queue_dao[("QueueDAO<br/>queue SPI")]
+  node_dyno_queue_dao[("DynoQueueDAO<br/>Redis queues")]
+end
+
+node_workflow_resource -->|"startWorkflow"| node_workflow_executor
+node_workflow_executor -->|"decide&#40;workflow&#41;"| node_decider_service
+node_decider_service -->|"getTasksToBeScheduled"| node_task_mapper
+node_workflow_executor -->|"isSystemTask"| node_system_task_registry
+node_workflow_executor -->|"create/update tasks"| node_execution_dao_facade
+node_workflow_executor -->|"addTaskToQueue"| node_queue_dao
+node_execution_dao_facade -->|"push workflow id"| node_queue_dao
+node_queue_dao -->|"Redis backing"| node_dyno_queue_dao
+node_system_task_registry -->|"startPolling"| node_system_task_worker
+node_system_task_worker -->|"pop&#40;taskQueue, 200&#41;"| node_queue_dao
+node_system_task_worker -->|"submit task id"| node_async_executor
+node_async_executor -->|"updateTask&#40;result&#41;"| node_workflow_executor
+node_workflow_reconciler -->|"pop&#40;_deciderQueue&#41;"| node_queue_dao
+node_workflow_reconciler -->|"sweepAsync"| node_workflow_sweeper
+node_workflow_sweeper -->|"decideWithLock"| node_workflow_executor
+node_workflow_sweeper -->|"getWorkflowModel"| node_execution_dao_facade
+
+click node_workflow_resource "https://github.com/Netflix/conductor/blob/main/rest/src/main/java/com/netflix/conductor/rest/controllers/WorkflowResource.java"
+click node_workflow_executor "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/WorkflowExecutor.java"
+click node_decider_service "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/DeciderService.java"
+click node_task_mapper "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/mapper/TaskMapper.java"
+click node_system_task_registry "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/tasks/SystemTaskRegistry.java"
+click node_system_task_worker "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/tasks/SystemTaskWorker.java"
+click node_async_executor "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/AsyncSystemTaskExecutor.java"
+click node_workflow_reconciler "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/reconciliation/WorkflowReconciler.java"
+click node_workflow_sweeper "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/reconciliation/WorkflowSweeper.java"
+click node_execution_dao_facade "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/dal/ExecutionDAOFacade.java"
+click node_queue_dao "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/dao/QueueDAO.java"
+click node_dyno_queue_dao "https://github.com/Netflix/conductor/blob/main/redis-persistence/src/main/java/com/netflix/conductor/redis/dao/DynoQueueDAO.java"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_workflow_resource toneBlue
+class node_workflow_executor,node_decider_service,node_task_mapper toneAmber
+class node_system_task_registry,node_system_task_worker,node_async_executor toneMint
+class node_workflow_reconciler,node_workflow_sweeper toneRose
+class node_execution_dao_facade,node_queue_dao,node_dyno_queue_dao toneIndigo

@@ -1,0 +1,147 @@
+flowchart TD
+
+subgraph group_entry["REST entry points"]
+  node_workflow_resource["WorkflowResource<br/>Spring controller"]
+  node_task_resource["TaskResource<br/>Spring controller"]
+  node_start_workflow_operation["StartWorkflowOperation<br/>start guard"]
+end
+
+subgraph group_decider["Decider and task state"]
+  node_workflow_executor["WorkflowExecutor<br/>engine entry"]
+  node_decider_service["DeciderService<br/>state evaluator"]
+  node_task_mapper["TaskMapper<br/>type dispatch"]
+  node_fork_join_mapper["ForkJoinTaskMapper<br/>mapper impl"]
+  node_decision_task{{"Decision<br/>system task"}}
+  node_do_while_task{{"DoWhile<br/>system task"}}
+  node_join_task{{"Join<br/>system task"}}
+  node_sub_workflow_task{{"SubWorkflow<br/>system task"}}
+  node_workflow_model["WorkflowModel<br/>run state"]
+  node_task_model["TaskModel<br/>run state"]
+  node_metadata_mapper_service["MetadataMapperService<br/>def defaults"]
+end
+
+subgraph group_systasks["System task workers"]
+  node_system_task_registry["SystemTaskRegistry<br/>task registry"]
+  node_system_task_base["WorkflowSystemTask<br/>task SPI"]
+  node_worker_coordinator["SystemTaskWorkerCoordinator<br/>bootstrap"]
+  node_system_task_worker["SystemTaskWorker<br/>polling loop"]
+  node_async_executor["AsyncSystemTaskExecutor<br/>task runner"]
+  node_semaphore_util["SemaphoreUtil<br/>slot budget"]
+  node_conductor_properties["ConductorProperties<br/>tuning knobs"]
+end
+
+subgraph group_reconcile["Reconciliation"]
+  node_lifecycle_component["LifecycleAwareComponent<br/>start stop flag"]
+  node_workflow_reconciler["WorkflowReconciler<br/>scheduled poller"]
+  node_workflow_sweeper["WorkflowSweeper<br/>re-evaluator"]
+  node_workflow_repair_service["WorkflowRepairService<br/>self healing"]
+end
+
+subgraph group_dao["DAO abstractions"]
+  node_execution_dao_facade[("ExecutionDAOFacade<br/>repository facade")]
+  node_queue_dao[("QueueDAO<br/>queue SPI")]
+  node_execution_dao[("ExecutionDAO<br/>store SPI")]
+  node_metadata_dao[("MetadataDAO<br/>definition store")]
+  node_index_dao[("IndexDAO<br/>search store")]
+end
+
+subgraph group_redis["Redis implementation"]
+  node_dyno_queue_dao[("DynoQueueDAO<br/>Redis queues")]
+  node_redis_execution_dao[("RedisExecutionDAO<br/>Redis store")]
+  node_base_dyno_dao["BaseDynoDAO<br/>key namespace"]
+  node_jedis_proxy["JedisProxy<br/>client shim"]
+end
+
+node_workflow_resource -->|"start"| node_start_workflow_operation
+node_workflow_resource -->|"startWorkflow"| node_workflow_executor
+node_task_resource -->|"updateTask&#40;result&#41;"| node_workflow_executor
+node_workflow_executor -->|"decide&#40;workflow&#41;"| node_decider_service
+node_workflow_executor -->|"loads and mutates"| node_workflow_model
+node_decider_service -->|"status flags"| node_task_model
+node_decider_service -->|"task definition"| node_metadata_mapper_service
+node_decider_service -->|"mapper lookup"| node_task_mapper
+node_fork_join_mapper -.->|"implements"| node_task_mapper
+node_task_mapper -->|"DO_WHILE"| node_do_while_task
+node_task_mapper -->|"JOIN"| node_join_task
+node_task_mapper -->|"SUB_WORKFLOW"| node_sub_workflow_task
+node_system_task_registry -->|"registers"| node_system_task_base
+node_system_task_registry -->|"registers"| node_decision_task
+node_system_task_registry -->|"registers"| node_do_while_task
+node_system_task_registry -->|"registers"| node_join_task
+node_system_task_registry -->|"registers"| node_sub_workflow_task
+node_workflow_executor -->|"isSystemTask"| node_system_task_registry
+node_workflow_executor -->|"create/update tasks"| node_execution_dao_facade
+node_workflow_executor -->|"addTaskToQueue"| node_queue_dao
+node_async_executor -->|"updateTask&#40;result&#41;"| node_workflow_executor
+node_async_executor -->|"load task"| node_execution_dao_facade
+node_async_executor -->|"remove or postpone"| node_queue_dao
+node_worker_coordinator -->|"startPolling&#40;task&#41;"| node_system_task_worker
+node_system_task_worker -->|"pop&#40;queue, slots, 200&#41;"| node_queue_dao
+node_system_task_worker -->|"submit task id"| node_async_executor
+node_system_task_worker -->|"slot budget"| node_semaphore_util
+node_system_task_worker -->|"thread count"| node_conductor_properties
+node_system_task_worker -.->|"extends"| node_lifecycle_component
+node_workflow_reconciler -.->|"extends"| node_lifecycle_component
+node_workflow_reconciler -->|"pop&#40;_deciderQueue&#41;"| node_queue_dao
+node_workflow_reconciler -->|"sweepAsync"| node_workflow_sweeper
+node_workflow_sweeper -->|"decideWithLock"| node_workflow_executor
+node_workflow_sweeper -->|"verifyAndRepair"| node_workflow_repair_service
+node_workflow_sweeper -->|"setUnackTimeout"| node_queue_dao
+node_workflow_repair_service -->|"pushIfNotExists"| node_queue_dao
+node_execution_dao_facade -->|"delegates"| node_execution_dao
+node_execution_dao_facade -->|"delegates"| node_metadata_dao
+node_execution_dao_facade -->|"index on update"| node_index_dao
+node_execution_dao_facade -->|"push/remove"| node_queue_dao
+node_dyno_queue_dao -.->|"implements"| node_queue_dao
+node_redis_execution_dao -.->|"implements"| node_execution_dao
+node_redis_execution_dao -.->|"extends"| node_base_dyno_dao
+node_base_dyno_dao -->|"Jedis calls"| node_jedis_proxy
+
+click node_workflow_resource "https://github.com/Netflix/conductor/blob/main/rest/src/main/java/com/netflix/conductor/rest/controllers/WorkflowResource.java"
+click node_task_resource "https://github.com/Netflix/conductor/blob/main/rest/src/main/java/com/netflix/conductor/rest/controllers/TaskResource.java"
+click node_start_workflow_operation "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/operation/StartWorkflowOperation.java"
+click node_workflow_executor "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/WorkflowExecutor.java"
+click node_decider_service "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/DeciderService.java"
+click node_task_mapper "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/mapper/TaskMapper.java"
+click node_fork_join_mapper "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/mapper/ForkJoinTaskMapper.java"
+click node_decision_task "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/tasks/Decision.java"
+click node_do_while_task "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/tasks/DoWhile.java"
+click node_join_task "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/tasks/Join.java"
+click node_sub_workflow_task "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/tasks/SubWorkflow.java"
+click node_workflow_model "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/model/WorkflowModel.java"
+click node_task_model "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/model/TaskModel.java"
+click node_metadata_mapper_service "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/metadata/MetadataMapperService.java"
+click node_system_task_registry "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/tasks/SystemTaskRegistry.java"
+click node_system_task_base "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/tasks/WorkflowSystemTask.java"
+click node_worker_coordinator "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/tasks/SystemTaskWorkerCoordinator.java"
+click node_system_task_worker "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/tasks/SystemTaskWorker.java"
+click node_async_executor "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/execution/AsyncSystemTaskExecutor.java"
+click node_semaphore_util "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/utils/SemaphoreUtil.java"
+click node_conductor_properties "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/config/ConductorProperties.java"
+click node_lifecycle_component "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/LifecycleAwareComponent.java"
+click node_workflow_reconciler "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/reconciliation/WorkflowReconciler.java"
+click node_workflow_sweeper "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/reconciliation/WorkflowSweeper.java"
+click node_workflow_repair_service "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/reconciliation/WorkflowRepairService.java"
+click node_execution_dao_facade "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/core/dal/ExecutionDAOFacade.java"
+click node_queue_dao "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/dao/QueueDAO.java"
+click node_execution_dao "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/dao/ExecutionDAO.java"
+click node_metadata_dao "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/dao/MetadataDAO.java"
+click node_index_dao "https://github.com/Netflix/conductor/blob/main/core/src/main/java/com/netflix/conductor/dao/IndexDAO.java"
+click node_dyno_queue_dao "https://github.com/Netflix/conductor/blob/main/redis-persistence/src/main/java/com/netflix/conductor/redis/dao/DynoQueueDAO.java"
+click node_redis_execution_dao "https://github.com/Netflix/conductor/blob/main/redis-persistence/src/main/java/com/netflix/conductor/redis/dao/RedisExecutionDAO.java"
+click node_base_dyno_dao "https://github.com/Netflix/conductor/blob/main/redis-persistence/src/main/java/com/netflix/conductor/redis/dao/BaseDynoDAO.java"
+click node_jedis_proxy "https://github.com/Netflix/conductor/blob/main/redis-persistence/src/main/java/com/netflix/conductor/redis/jedis/JedisProxy.java"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_workflow_resource,node_task_resource,node_start_workflow_operation toneBlue
+class node_workflow_executor,node_decider_service,node_task_mapper,node_fork_join_mapper,node_decision_task,node_do_while_task,node_join_task,node_sub_workflow_task,node_workflow_model,node_task_model,node_metadata_mapper_service toneAmber
+class node_system_task_registry,node_system_task_base,node_worker_coordinator,node_system_task_worker,node_async_executor,node_semaphore_util,node_conductor_properties toneMint
+class node_lifecycle_component,node_workflow_reconciler,node_workflow_sweeper,node_workflow_repair_service toneRose
+class node_execution_dao_facade,node_queue_dao,node_execution_dao,node_metadata_dao,node_index_dao toneIndigo
+class node_dyno_queue_dao,node_redis_execution_dao,node_base_dyno_dao,node_jedis_proxy toneTeal
