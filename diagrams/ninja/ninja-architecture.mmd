@@ -1,0 +1,136 @@
+flowchart TD
+
+subgraph group_parse["Manifest parsing"]
+  node_lexer["Lexer<br/>[lexer.in.cc]"]
+  node_manifest_parser["ManifestParser<br/>[manifest_parser.cc]"]
+  node_eval_env["EvalString<br/>[eval_env.cc]"]
+  node_dyndep_parser["DyndepParser<br/>[dyndep_parser.cc]"]
+end
+
+subgraph group_model["Graph model"]
+  node_graph_model["Edge / Node<br/>[graph.h]"]
+  node_state["State<br/>[state.cc]"]
+  node_pool{{"Pool<br/>[state.h]"}}
+  node_rule["Rule<br/>[eval_env.h]"]
+  node_hash_map["ExternalStringHashMap<br/>[hash_map.h]"]
+end
+
+subgraph group_scan["Dirty scan"]
+  node_dep_scan["DependencyScan<br/>[graph.cc]"]
+  node_disk_interface["RealDiskInterface<br/>[disk_interface.cc]"]
+  node_depfile_parser["DepfileParser"]
+  node_clparser["CLParser<br/>[clparser.cc]"]
+  node_deps_log[("DepsLog<br/>[deps_log.cc]")]
+  node_build_log[("BuildLog<br/>[build_log.cc]")]
+end
+
+subgraph group_sched["Scheduling"]
+  node_plan["Plan<br/>[build.h]"]
+  node_builder["Builder<br/>[build.cc]"]
+end
+
+subgraph group_exec["Execution and slots"]
+  node_real_command_runner["RealCommandRunner"]
+  node_subprocess_posix["Subprocess &#40;POSIX&#41;"]
+  node_subprocess_win["Subprocess &#40;Win32&#41;"]
+  node_jobserver{{"Jobserver<br/>[jobserver.cc]"}}
+  node_jobserver_pool{{"JobserverPool<br/>[jobserver_pool.cc]"}}
+end
+
+subgraph group_tools["Tools and UI"]
+  node_ninja_main["NinjaMain<br/>[ninja.cc]"]
+  node_status_printer["StatusPrinter<br/>[status_printer.cc]"]
+  node_elide_middle["ElideMiddle<br/>[elide_middle.cc]"]
+  node_graphviz["GraphViz<br/>[graphviz.cc]"]
+  node_clean["Cleaner<br/>[clean.cc]"]
+  node_missing_deps["MissingDependencyScanner<br/>[missing_deps.cc]"]
+  node_edit_distance["EditDistance<br/>[edit_distance.cc]"]
+  node_util["util<br/>[util.cc]"]
+end
+
+node_manifest_parser -->|"token stream"| node_lexer
+node_manifest_parser -->|"EvalString::Parse"| node_eval_env
+node_manifest_parser -->|"AddEdge"| node_state
+node_dyndep_parser -->|"reuse tokens"| node_lexer
+node_dyndep_parser -->|"extra inputs"| node_graph_model
+node_eval_env -->|"binding lookup"| node_rule
+node_state -->|"GetNode"| node_graph_model
+node_state -->|"AddPool"| node_pool
+node_state -->|"paths_ table"| node_hash_map
+node_graph_model -->|"edge-&gt;pool_"| node_pool
+node_graph_model -->|"rule_ pointer"| node_rule
+node_graph_model -->|"RecomputeNodeDirty"| node_dep_scan
+node_dep_scan -->|"Stat"| node_disk_interface
+node_dep_scan -->|"LookupByOutput"| node_build_log
+node_dep_scan -->|"depfile text"| node_depfile_parser
+node_dep_scan -->|"LoadDepsFromLog"| node_deps_log
+node_depfile_parser -->|"RecordDeps"| node_deps_log
+node_clparser -->|"msvc includes"| node_deps_log
+node_dep_scan -->|"restat binding"| node_rule
+node_dep_scan -->|"dirty nodes"| node_plan
+node_builder -->|"FindWork"| node_plan
+node_plan -->|"status hooks"| node_builder
+node_plan -->|"DelayEdge"| node_pool
+node_plan -->|"want_ map"| node_graph_model
+node_builder -->|"StartCommand"| node_real_command_runner
+node_real_command_runner -->|"spawn"| node_subprocess_posix
+node_real_command_runner -->|"create"| node_subprocess_win
+node_plan -->|"TryAcquire"| node_jobserver
+node_jobserver -->|"inherited slots"| node_jobserver_pool
+node_builder -->|"RecordCommand"| node_build_log
+node_builder -->|"extract deps"| node_deps_log
+node_real_command_runner -->|"output"| node_status_printer
+node_ninja_main -->|"RunBuild"| node_builder
+node_ninja_main -->|"-t graph"| node_graphviz
+node_ninja_main -->|"-t clean"| node_clean
+node_ninja_main -->|"-t missingdeps"| node_missing_deps
+node_ninja_main -->|"status factory"| node_status_printer
+node_status_printer -->|"shorten path"| node_elide_middle
+node_state -->|"SpellcheckNode"| node_edit_distance
+node_graph_model -->|"walk out_edges"| node_graphviz
+node_elide_middle -->|"byte lengths"| node_util
+
+click node_lexer "https://github.com/ninja-build/ninja/blob/master/src/lexer.in.cc"
+click node_manifest_parser "https://github.com/ninja-build/ninja/blob/master/src/manifest_parser.cc"
+click node_eval_env "https://github.com/ninja-build/ninja/blob/master/src/eval_env.cc"
+click node_dyndep_parser "https://github.com/ninja-build/ninja/blob/master/src/dyndep_parser.cc"
+click node_graph_model "https://github.com/ninja-build/ninja/blob/master/src/graph.h"
+click node_state "https://github.com/ninja-build/ninja/blob/master/src/state.cc"
+click node_pool "https://github.com/ninja-build/ninja/blob/master/src/state.h"
+click node_rule "https://github.com/ninja-build/ninja/blob/master/src/eval_env.h"
+click node_dep_scan "https://github.com/ninja-build/ninja/blob/master/src/graph.cc"
+click node_disk_interface "https://github.com/ninja-build/ninja/blob/master/src/disk_interface.cc"
+click node_depfile_parser "https://github.com/ninja-build/ninja/blob/master/src/depfile_parser.in.cc"
+click node_clparser "https://github.com/ninja-build/ninja/blob/master/src/clparser.cc"
+click node_deps_log "https://github.com/ninja-build/ninja/blob/master/src/deps_log.cc"
+click node_build_log "https://github.com/ninja-build/ninja/blob/master/src/build_log.cc"
+click node_plan "https://github.com/ninja-build/ninja/blob/master/src/build.h"
+click node_builder "https://github.com/ninja-build/ninja/blob/master/src/build.cc"
+click node_real_command_runner "https://github.com/ninja-build/ninja/blob/master/src/real_command_runner.cc"
+click node_subprocess_posix "https://github.com/ninja-build/ninja/blob/master/src/subprocess-posix.cc"
+click node_subprocess_win "https://github.com/ninja-build/ninja/blob/master/src/subprocess-win32.cc"
+click node_jobserver "https://github.com/ninja-build/ninja/blob/master/src/jobserver.cc"
+click node_jobserver_pool "https://github.com/ninja-build/ninja/blob/master/src/jobserver_pool.cc"
+click node_ninja_main "https://github.com/ninja-build/ninja/blob/master/src/ninja.cc"
+click node_status_printer "https://github.com/ninja-build/ninja/blob/master/src/status_printer.cc"
+click node_elide_middle "https://github.com/ninja-build/ninja/blob/master/src/elide_middle.cc"
+click node_graphviz "https://github.com/ninja-build/ninja/blob/master/src/graphviz.cc"
+click node_clean "https://github.com/ninja-build/ninja/blob/master/src/clean.cc"
+click node_missing_deps "https://github.com/ninja-build/ninja/blob/master/src/missing_deps.cc"
+click node_edit_distance "https://github.com/ninja-build/ninja/blob/master/src/edit_distance.cc"
+click node_hash_map "https://github.com/ninja-build/ninja/blob/master/src/hash_map.h"
+click node_util "https://github.com/ninja-build/ninja/blob/master/src/util.cc"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_lexer,node_manifest_parser,node_eval_env,node_dyndep_parser toneBlue
+class node_graph_model,node_state,node_pool,node_rule,node_hash_map toneAmber
+class node_dep_scan,node_disk_interface,node_depfile_parser,node_clparser,node_deps_log,node_build_log toneMint
+class node_plan,node_builder toneRose
+class node_real_command_runner,node_subprocess_posix,node_subprocess_win,node_jobserver,node_jobserver_pool toneIndigo
+class node_ninja_main,node_status_printer,node_elide_middle,node_graphviz,node_clean,node_missing_deps,node_edit_distance,node_util toneTeal
