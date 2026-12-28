@@ -1,0 +1,216 @@
+{
+  "owner": "zitadel",
+  "repo": "zitadel",
+  "branch": "main",
+  "groups": [
+    {
+      "id": "g_entry",
+      "name": "Entry",
+      "label": "Process entry & boot"
+    },
+    {
+      "id": "g_cmd",
+      "name": "Command",
+      "label": "Command side writes events"
+    },
+    {
+      "id": "g_log",
+      "name": "Log",
+      "label": "Event log & push"
+    },
+    {
+      "id": "g_proj",
+      "name": "Projection",
+      "label": "Projection workers"
+    },
+    {
+      "id": "g_read",
+      "name": "Query",
+      "label": "Query side reads tables"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "label": "start.startZitadel",
+      "file": "cmd/start/start.go",
+      "path": "cmd/start/start.go",
+      "group": "Entry",
+      "groupId": "g_entry",
+      "shape": "hexagon",
+      "desc": "Wires one Postgres pool into a v3 pusher, a legacy SQL querier and the projection set before any listener opens (L178, L205-L208)."
+    },
+    {
+      "id": "setup",
+      "label": "setup.Setup",
+      "file": "cmd/setup/setup.go",
+      "path": "cmd/setup/setup.go",
+      "group": "Entry",
+      "groupId": "g_entry",
+      "shape": "box",
+      "desc": "Runs 84 numbered step files (numbers 1 to 82, gaps at 4, 9, 11 and 77) and seeds the first instance before traffic arrives (L128)."
+    },
+    {
+      "id": "commands",
+      "label": "command.Commands",
+      "file": "internal/command/command.go",
+      "path": "internal/command/command.go",
+      "group": "Command",
+      "groupId": "g_cmd",
+      "shape": "box",
+      "desc": "Write-side root struct; it owns the eventstore handle, the hashers and every encryption algorithm the commands need (L42, L126)."
+    },
+    {
+      "id": "writemodel",
+      "label": "eventstore.WriteModel",
+      "file": "internal/eventstore/write_model.go",
+      "path": "internal/eventstore/write_model.go",
+      "group": "Command",
+      "groupId": "g_cmd",
+      "shape": "box",
+      "desc": "AggregateID, ProcessedSequence and Events; Reduce reads the newest event, stamps the sequence and empties the slice (L10, L27-L56)."
+    },
+    {
+      "id": "authreqcmd",
+      "label": "Commands.AddAuthRequest",
+      "file": "internal/command/auth_request.go",
+      "path": "internal/command/auth_request.go",
+      "group": "Command",
+      "groupId": "g_cmd",
+      "shape": "box",
+      "desc": "Login is event sourced too: each browser step loads a write model, appends one event and reduces it, so a reload resumes the same state (L46, L141)."
+    },
+    {
+      "id": "es",
+      "label": "eventstore.PushWithNewClient",
+      "file": "internal/eventstore/eventstore.go",
+      "path": "internal/eventstore/eventstore.go",
+      "group": "Log",
+      "groupId": "g_log",
+      "shape": "box",
+      "desc": "Retries the push while events2_pkey collides with SQLSTATE 23505 or on CR000 and 40001, bounded by MaxRetries (L113, L133-L153)."
+    },
+    {
+      "id": "pushv3",
+      "label": "v3.Eventstore.Push",
+      "file": "internal/eventstore/v3/push.go",
+      "path": "internal/eventstore/v3/push.go",
+      "group": "Log",
+      "groupId": "g_log",
+      "shape": "box",
+      "desc": "One transaction per batch: unique constraints are claimed, events land in events2, executions are queued after commit (L20, L57, L107)."
+    },
+    {
+      "id": "handler",
+      "label": "handler.Handler",
+      "file": "internal/eventstore/handler/v2/handler.go",
+      "path": "internal/eventstore/handler/v2/handler.go",
+      "group": "Projection",
+      "groupId": "g_proj",
+      "shape": "box",
+      "desc": "Per-instance worker: bulk limit 200 events per transaction, requeue every 60s, worker count equals MaxOpenConnections divided by 4 (L108-L112, L559)."
+    },
+    {
+      "id": "projections",
+      "label": "projection.newProjectionsList",
+      "file": "internal/query/projection/projection.go",
+      "path": "internal/query/projection/projection.go",
+      "group": "Projection",
+      "groupId": "g_proj",
+      "shape": "box",
+      "desc": "Registry of 65 handlers plus the current_states, locks and failed_events2 bookkeeping tables (L19-L21, L347)."
+    },
+    {
+      "id": "user_table",
+      "label": "projections.users14",
+      "file": "internal/query/projection/user.go",
+      "path": "internal/query/projection/user.go",
+      "group": "Projection",
+      "groupId": "g_proj",
+      "shape": "database",
+      "desc": "Version-suffixed table family with human, machine and notify children, written one statement per event (L19-L22)."
+    },
+    {
+      "id": "queries",
+      "label": "query.Queries",
+      "file": "internal/query/query.go",
+      "path": "internal/query/query.go",
+      "group": "Query",
+      "groupId": "g_read",
+      "shape": "box",
+      "desc": "Read-side root over the query pool; StartQueries takes separate query and projection clients plus cache connectors (L26, L52)."
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "setup",
+      "label": "reads setup progress first"
+    },
+    {
+      "from": "start",
+      "to": "es",
+      "label": "NewEventstore, L208"
+    },
+    {
+      "from": "start",
+      "to": "queries",
+      "label": "StartQueries, L228"
+    },
+    {
+      "from": "start",
+      "to": "commands",
+      "label": "StartCommands, L281"
+    },
+    {
+      "from": "commands",
+      "to": "writemodel",
+      "label": "one write model per command"
+    },
+    {
+      "from": "commands",
+      "to": "es",
+      "label": "eventstore.Push, command.go L266"
+    },
+    {
+      "from": "authreqcmd",
+      "to": "writemodel",
+      "label": "AuthRequestWriteModel"
+    },
+    {
+      "from": "authreqcmd",
+      "to": "es",
+      "label": "append and reduce"
+    },
+    {
+      "from": "es",
+      "to": "pushv3",
+      "label": "pusher.Push"
+    },
+    {
+      "from": "pushv3",
+      "to": "handler",
+      "label": "notify after commit"
+    },
+    {
+      "from": "handler",
+      "to": "projections",
+      "label": "statements per event"
+    },
+    {
+      "from": "projections",
+      "to": "user_table",
+      "label": "insert and update rows"
+    },
+    {
+      "from": "queries",
+      "to": "user_table",
+      "label": "select from projections.users14"
+    },
+    {
+      "from": "handler",
+      "to": "queries",
+      "label": "trigger bulk before reads"
+    }
+  ]
+}

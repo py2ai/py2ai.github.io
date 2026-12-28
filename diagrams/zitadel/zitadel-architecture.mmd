@@ -1,0 +1,142 @@
+flowchart TD
+
+subgraph group_g_entry["Boot &amp; setup steps"]
+  node_start{{"start.startZitadel<br/>[start.go]"}}
+  node_start_setup["start.startFromSetup"]
+  node_setup["setup.Setup<br/>[setup.go]"]
+  node_setup_steps["setup.NewSteps<br/>[config.go]"]
+end
+
+subgraph group_g_cmd["Command side &amp; aggregates"]
+  node_commands["command.Commands<br/>[command.go]"]
+  node_pusher_helper["Commands.pushAppendAndReduce<br/>[command.go]"]
+  node_user_human["Commands.AddHuman<br/>[user_human.go]"]
+  node_session_cmd["Commands.CreateSession<br/>[session.go]"]
+  node_authreq_cmd["Commands.AddAuthRequest<br/>[auth_request.go]"]
+  node_project_cmd["Commands.AddProject<br/>[project.go]"]
+  node_org_cmd["Commands.SetUpOrg<br/>[org.go]"]
+  node_preparation["preparation.Validation<br/>[command.go]"]
+end
+
+subgraph group_g_model["Write and read models"]
+  node_write_model["eventstore.WriteModel<br/>[write_model.go]"]
+  node_user_wm["UserWriteModel<br/>[user_model.go]"]
+  node_authreq_wm["AuthRequestWriteModel"]
+  node_read_model["eventstore.ReadModel<br/>[read_model.go]"]
+end
+
+subgraph group_g_es["Event store core"]
+  node_es["eventstore.Eventstore<br/>[eventstore.go]"]
+  node_push_v3["v3.Eventstore.Push<br/>[push.go]"]
+  node_push_sql[("push.sql<br/>[push.sql]")]
+  node_uniq["handleUniqueConstraints"]
+  node_event["eventstore.Event<br/>[event.go]"]
+  node_aggregate["eventstore.NewAggregate<br/>[aggregate.go]"]
+  node_search_query["NewSearchQueryBuilder<br/>[search_query.go]"]
+end
+
+subgraph group_g_proj["Projection driver &amp; statements"]
+  node_handler["handler.Handler<br/>[handler.go]"]
+  node_handler_state["handler.state<br/>[state.go]"]
+  node_handler_stmt["Statement<br/>[statement.go]"]
+  node_projections["newProjectionsList<br/>[projection.go]"]
+  node_proj_user["userProjection<br/>[user.go]"]
+  node_proj_session[("projections.sessions8<br/>[session.go]")]
+  node_proj_instance[("projections.instances<br/>[instance.go]")]
+end
+
+subgraph group_g_qry["Query side &amp; SQL reads"]
+  node_queries["query.Queries<br/>[query.go]"]
+  node_q_user["Queries.GetUserByID<br/>[user.go]"]
+  node_q_authreq["Queries.AuthRequestByID<br/>[auth_request.go]"]
+  node_q_search["query.SearchQuery<br/>[search_query.go]"]
+end
+
+node_start -->|"resume path"| node_start_setup
+node_start -->|"NewEventstore, L208"| node_es
+node_start -->|"StartQueries, L228"| node_queries
+node_start -->|"StartCommands, L281"| node_commands
+node_setup -->|"NewSteps, L92"| node_setup_steps
+node_commands -->|"shared write helper"| node_pusher_helper
+node_pusher_helper -->|"eventstore.Push, L266"| node_es
+node_pusher_helper -->|"AppendAndReduce, L287"| node_write_model
+node_user_human -->|"AddHumanCommand, L181"| node_preparation
+node_user_human -->|"emit user commands"| node_pusher_helper
+node_org_cmd -->|"org setup batch"| node_pusher_helper
+node_project_cmd -->|"single added event"| node_pusher_helper
+node_session_cmd -->|"session added"| node_pusher_helper
+node_authreq_cmd -->|"loads write model"| node_authreq_wm
+node_authreq_cmd -->|"append and reduce"| node_pusher_helper
+node_user_wm -->|"embedded"| node_write_model
+node_authreq_wm -->|"embedded"| node_write_model
+node_user_wm -->|"Query, L98"| node_search_query
+node_es -->|"pusher.Push"| node_push_v3
+node_push_v3 -->|"writeEvents, L74"| node_push_sql
+node_push_v3 -->|"handleUniqueConstraints, L57"| node_uniq
+node_push_v3 -->|"commands to events"| node_event
+node_commands -->|"NewAggregate per command"| node_aggregate
+node_push_v3 -->|"execution queue job"| node_handler
+node_handler -->|"currentState"| node_handler_state
+node_handler -->|"generateStatements, L676"| node_handler_stmt
+node_handler -->|"one handler per projection"| node_projections
+node_projections -->|"UserProjection"| node_proj_user
+node_projections -->|"SessionProjection"| node_proj_session
+node_projections -->|"InstanceProjection"| node_proj_instance
+node_proj_user -->|"Reducers return statements, L160"| node_handler_stmt
+node_queries -->|"user reads"| node_q_user
+node_queries -->|"login reads"| node_q_authreq
+node_queries -->|"filter to SQL"| node_q_search
+node_q_user -->|"select from users14"| node_proj_user
+node_q_authreq -->|"join checked methods"| node_proj_user
+node_q_search -->|"instance scoping"| node_proj_instance
+node_read_model -->|"companion reducer"| node_write_model
+node_es -->|"Filter and Search"| node_search_query
+
+click node_start "https://github.com/zitadel/zitadel/blob/main/cmd/start/start.go"
+click node_start_setup "https://github.com/zitadel/zitadel/blob/main/cmd/start/start_from_setup.go"
+click node_setup "https://github.com/zitadel/zitadel/blob/main/cmd/setup/setup.go"
+click node_setup_steps "https://github.com/zitadel/zitadel/blob/main/cmd/setup/config.go"
+click node_commands "https://github.com/zitadel/zitadel/blob/main/internal/command/command.go"
+click node_pusher_helper "https://github.com/zitadel/zitadel/blob/main/internal/command/command.go"
+click node_user_human "https://github.com/zitadel/zitadel/blob/main/internal/command/user_human.go"
+click node_session_cmd "https://github.com/zitadel/zitadel/blob/main/internal/command/session.go"
+click node_authreq_cmd "https://github.com/zitadel/zitadel/blob/main/internal/command/auth_request.go"
+click node_project_cmd "https://github.com/zitadel/zitadel/blob/main/internal/command/project.go"
+click node_org_cmd "https://github.com/zitadel/zitadel/blob/main/internal/command/org.go"
+click node_preparation "https://github.com/zitadel/zitadel/blob/main/internal/command/preparation/command.go"
+click node_write_model "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/write_model.go"
+click node_user_wm "https://github.com/zitadel/zitadel/blob/main/internal/command/user_model.go"
+click node_authreq_wm "https://github.com/zitadel/zitadel/blob/main/internal/command/auth_request_model.go"
+click node_read_model "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/read_model.go"
+click node_es "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/eventstore.go"
+click node_push_v3 "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/v3/push.go"
+click node_push_sql "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/v3/push.sql"
+click node_uniq "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/v3/unique_constraints.go"
+click node_event "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/event.go"
+click node_aggregate "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/aggregate.go"
+click node_search_query "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/search_query.go"
+click node_handler "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/handler/v2/handler.go"
+click node_handler_state "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/handler/v2/state.go"
+click node_handler_stmt "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/handler/v2/statement.go"
+click node_projections "https://github.com/zitadel/zitadel/blob/main/internal/query/projection/projection.go"
+click node_proj_user "https://github.com/zitadel/zitadel/blob/main/internal/query/projection/user.go"
+click node_proj_session "https://github.com/zitadel/zitadel/blob/main/internal/query/projection/session.go"
+click node_proj_instance "https://github.com/zitadel/zitadel/blob/main/internal/query/projection/instance.go"
+click node_queries "https://github.com/zitadel/zitadel/blob/main/internal/query/query.go"
+click node_q_user "https://github.com/zitadel/zitadel/blob/main/internal/query/user.go"
+click node_q_authreq "https://github.com/zitadel/zitadel/blob/main/internal/query/auth_request.go"
+click node_q_search "https://github.com/zitadel/zitadel/blob/main/internal/query/search_query.go"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_start,node_start_setup,node_setup,node_setup_steps toneBlue
+class node_commands,node_pusher_helper,node_user_human,node_session_cmd,node_authreq_cmd,node_project_cmd,node_org_cmd,node_preparation toneAmber
+class node_write_model,node_user_wm,node_authreq_wm,node_read_model toneMint
+class node_es,node_push_v3,node_push_sql,node_uniq,node_event,node_aggregate,node_search_query toneRose
+class node_handler,node_handler_state,node_handler_stmt,node_projections,node_proj_user,node_proj_session,node_proj_instance toneIndigo
+class node_queries,node_q_user,node_q_authreq,node_q_search toneTeal

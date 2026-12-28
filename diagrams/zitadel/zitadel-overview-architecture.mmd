@@ -1,0 +1,67 @@
+flowchart TD
+
+subgraph group_g_entry["Process entry &amp; boot"]
+  node_start{{"start.startZitadel<br/>[start.go]"}}
+  node_setup["setup.Setup<br/>[setup.go]"]
+end
+
+subgraph group_g_cmd["Command side writes events"]
+  node_commands["command.Commands<br/>[command.go]"]
+  node_writemodel["eventstore.WriteModel<br/>[write_model.go]"]
+  node_authreqcmd["Commands.AddAuthRequest<br/>[auth_request.go]"]
+end
+
+subgraph group_g_log["Event log &amp; push"]
+  node_es["eventstore.PushWithNewClient<br/>[eventstore.go]"]
+  node_pushv3["v3.Eventstore.Push<br/>[push.go]"]
+end
+
+subgraph group_g_proj["Projection workers"]
+  node_handler["handler.Handler<br/>[handler.go]"]
+  node_projections["projection.newProjectionsList<br/>[projection.go]"]
+  node_user_table[("projections.users14<br/>[user.go]")]
+end
+
+subgraph group_g_read["Query side reads tables"]
+  node_queries["query.Queries<br/>[query.go]"]
+end
+
+node_start -->|"reads setup progress first"| node_setup
+node_start -->|"NewEventstore, L208"| node_es
+node_start -->|"StartQueries, L228"| node_queries
+node_start -->|"StartCommands, L281"| node_commands
+node_commands -->|"one write model per command"| node_writemodel
+node_commands -->|"eventstore.Push, command.go L266"| node_es
+node_authreqcmd -->|"AuthRequestWriteModel"| node_writemodel
+node_authreqcmd -->|"append and reduce"| node_es
+node_es -->|"pusher.Push"| node_pushv3
+node_pushv3 -->|"notify after commit"| node_handler
+node_handler -->|"statements per event"| node_projections
+node_projections -->|"insert and update rows"| node_user_table
+node_queries -->|"select from projections.users14"| node_user_table
+node_handler -->|"trigger bulk before reads"| node_queries
+
+click node_start "https://github.com/zitadel/zitadel/blob/main/cmd/start/start.go"
+click node_setup "https://github.com/zitadel/zitadel/blob/main/cmd/setup/setup.go"
+click node_commands "https://github.com/zitadel/zitadel/blob/main/internal/command/command.go"
+click node_writemodel "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/write_model.go"
+click node_authreqcmd "https://github.com/zitadel/zitadel/blob/main/internal/command/auth_request.go"
+click node_es "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/eventstore.go"
+click node_pushv3 "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/v3/push.go"
+click node_handler "https://github.com/zitadel/zitadel/blob/main/internal/eventstore/handler/v2/handler.go"
+click node_projections "https://github.com/zitadel/zitadel/blob/main/internal/query/projection/projection.go"
+click node_user_table "https://github.com/zitadel/zitadel/blob/main/internal/query/projection/user.go"
+click node_queries "https://github.com/zitadel/zitadel/blob/main/internal/query/query.go"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_start,node_setup toneBlue
+class node_commands,node_writemodel,node_authreqcmd toneAmber
+class node_es,node_pushv3 toneMint
+class node_handler,node_projections,node_user_table toneRose
+class node_queries toneIndigo
