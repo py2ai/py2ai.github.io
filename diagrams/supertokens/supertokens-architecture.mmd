@@ -1,0 +1,148 @@
+flowchart TD
+
+subgraph group_entry["Process entry"]
+  node_main{{"Main<br/>process entry"}}
+  node_cli_options["CLIOptions<br/>startup flags"]
+end
+
+subgraph group_http["HTTP surface"]
+  node_webserver["Webserver<br/>Tomcat bootstrap"]
+  node_path_router["PathRouter<br/>route table"]
+  node_recipe_router["RecipeRouter<br/>recipe dispatch"]
+  node_webserver_api["WebserverAPI<br/>servlet base"]
+  node_concurrency_limiter["ConcurrencyLimiter<br/>admission control"]
+  node_request_stats["RequestStats<br/>counters"]
+end
+
+subgraph group_routes["Session endpoints"]
+  node_api_session["SessionAPI<br/>POST /recipe/session"]
+  node_api_verify["VerifySessionAPI<br/>POST /recipe/session/verify"]
+  node_api_refresh["RefreshSessionAPI<br/>POST /recipe/session/refresh"]
+end
+
+subgraph group_session["Session core"]
+  node_session{{"Session<br/>[Session.java]"}}
+  node_session_info_holder["SessionInformationHolder<br/>response shape"]
+end
+
+subgraph group_tokens["Token material"]
+  node_refresh_token["RefreshToken<br/>opaque token"]
+  node_refresh_token_key["RefreshTokenKey<br/>per-app AES key"]
+  node_access_token["AccessToken<br/>RS256 JWT"]
+  node_jwt["JWT<br/>legacy signer"]
+  node_signing_keys["SigningKeys<br/>key cache"]
+end
+
+subgraph group_identity["Recipes and users"]
+  node_auth_recipe["AuthRecipe<br/>shared identity logic"]
+  node_emailpassword["EmailPassword<br/>recipe"]
+  node_password_hashing["PasswordHashing<br/>hash queue"]
+  node_thirdparty["ThirdParty<br/>recipe"]
+  node_passwordless["Passwordless<br/>recipe"]
+  node_webauthn["WebAuthN<br/>recipe"]
+  node_user_id_mapping["UserIdMapping<br/>id indirection"]
+  node_multitenancy["Multitenancy<br/>tenant registry"]
+end
+
+subgraph group_storage["Storage SPI"]
+  node_storage_layer{{"StorageLayer<br/>plugin loader"}}
+  node_sqlite_start[("Start<br/>built-in SQL storage")]
+  node_session_queries["SessionQueries<br/>SQL schema"]
+  node_general_queries["GeneralQueries<br/>schema bootstrap"]
+  node_connection_pool["ConnectionPool<br/>connection holder"]
+end
+
+subgraph group_ops["Background tasks"]
+  node_core_config["CoreConfig<br/>per-tenant config"]
+  node_cronjobs["Cronjobs<br/>scheduler"]
+  node_delete_expired_sessions["DeleteExpiredSessions<br/>cleanup task"]
+end
+
+node_main -->|"installation path"| node_cli_options
+node_main -->|"loadStorageUCL&#40;&#41;"| node_storage_layer
+node_main -->|"start&#40;&#41;"| node_webserver
+node_main -->|"init"| node_cronjobs
+node_webserver -->|"setupRoutes&#40;&#41;"| node_path_router
+node_path_router -->|"route match"| node_webserver_api
+node_path_router -.->|"/recipe/user"| node_recipe_router
+node_webserver_api -->|"tryAcquire&#40;limit, threshold&#41;"| node_concurrency_limiter
+node_concurrency_limiter -->|"onRejected"| node_request_stats
+node_webserver_api -->|"getMaxConcurrentRequestsPerCud"| node_core_config
+node_webserver_api -->|"dispatch"| node_api_session
+node_webserver_api -->|"dispatch"| node_api_refresh
+node_webserver_api -->|"dispatch"| node_api_verify
+node_api_session -->|"createSession"| node_session
+node_api_refresh -->|"refreshSession"| node_session
+node_api_verify -->|"getSession"| node_session
+node_api_session -->|"toJsonObject"| node_session_info_holder
+node_session -->|"createNewRefreshToken"| node_refresh_token
+node_session -->|"createNewAccessToken"| node_access_token
+node_refresh_token -->|"getKey"| node_refresh_token_key
+node_access_token -.->|"createAndSignLegacyAccessToken"| node_jwt
+node_access_token -->|"getAllKeys"| node_signing_keys
+node_session -->|"grace + validity"| node_core_config
+node_session -->|"startAuditedTransaction"| node_storage_layer
+node_storage_layer -.->|"no plugin jar"| node_sqlite_start
+node_sqlite_start -->|"deleteAllExpiredSessions"| node_session_queries
+node_sqlite_start -->|"createTablesIfNotExists"| node_general_queries
+node_sqlite_start -->|"getConnection"| node_connection_pool
+node_auth_recipe -->|"sign-in then create"| node_session
+node_auth_recipe -->|"resolve id"| node_user_id_mapping
+node_auth_recipe -->|"group presence"| node_multitenancy
+node_emailpassword -->|"hash + verify"| node_password_hashing
+node_emailpassword -->|"user rows"| node_auth_recipe
+node_thirdparty -->|"signInUp"| node_auth_recipe
+node_passwordless -->|"consumeCode"| node_auth_recipe
+node_webauthn -->|"credential user"| node_auth_recipe
+node_delete_expired_sessions -->|"deleteAllExpiredSessions"| node_sqlite_start
+node_cronjobs -->|"schedule"| node_delete_expired_sessions
+node_general_queries -.->|"table prefixes"| node_core_config
+
+click node_main "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/Main.java"
+click node_cli_options "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/cliOptions/CLIOptions.java"
+click node_webserver "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/webserver/Webserver.java"
+click node_path_router "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/webserver/PathRouter.java"
+click node_recipe_router "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/webserver/RecipeRouter.java"
+click node_webserver_api "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/webserver/WebserverAPI.java"
+click node_concurrency_limiter "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/webserver/ConcurrencyLimiter.java"
+click node_request_stats "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/webserver/RequestStats.java"
+click node_api_session "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/webserver/api/session/SessionAPI.java"
+click node_api_verify "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/webserver/api/session/VerifySessionAPI.java"
+click node_api_refresh "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/webserver/api/session/RefreshSessionAPI.java"
+click node_session "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/session/Session.java"
+click node_session_info_holder "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/session/info/SessionInformationHolder.java"
+click node_refresh_token "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/session/refreshToken/RefreshToken.java"
+click node_refresh_token_key "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/session/refreshToken/RefreshTokenKey.java"
+click node_access_token "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/session/accessToken/AccessToken.java"
+click node_jwt "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/session/jwt/JWT.java"
+click node_signing_keys "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/signingkeys/SigningKeys.java"
+click node_auth_recipe "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/authRecipe/AuthRecipe.java"
+click node_emailpassword "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/emailpassword/EmailPassword.java"
+click node_password_hashing "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/emailpassword/PasswordHashing.java"
+click node_thirdparty "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/thirdparty/ThirdParty.java"
+click node_passwordless "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/passwordless/Passwordless.java"
+click node_webauthn "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/webauthn/WebAuthN.java"
+click node_user_id_mapping "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/useridmapping/UserIdMapping.java"
+click node_multitenancy "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/multitenancy/Multitenancy.java"
+click node_storage_layer "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/storageLayer/StorageLayer.java"
+click node_sqlite_start "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/inmemorydb/Start.java"
+click node_session_queries "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/inmemorydb/queries/SessionQueries.java"
+click node_general_queries "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/inmemorydb/queries/GeneralQueries.java"
+click node_connection_pool "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/inmemorydb/ConnectionPool.java"
+click node_core_config "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/config/CoreConfig.java"
+click node_cronjobs "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/cronjobs/Cronjobs.java"
+click node_delete_expired_sessions "https://github.com/supertokens/supertokens-core/blob/master/src/main/java/io/supertokens/cronjobs/deleteExpiredSessions/DeleteExpiredSessions.java"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_main,node_cli_options,node_storage_layer,node_sqlite_start,node_session_queries,node_general_queries,node_connection_pool toneBlue
+class node_webserver,node_path_router,node_recipe_router,node_webserver_api,node_concurrency_limiter,node_request_stats,node_core_config,node_cronjobs,node_delete_expired_sessions toneAmber
+class node_api_session,node_api_verify,node_api_refresh toneMint
+class node_session,node_session_info_holder toneRose
+class node_refresh_token,node_refresh_token_key,node_access_token,node_jwt,node_signing_keys toneIndigo
+class node_auth_recipe,node_emailpassword,node_password_hashing,node_thirdparty,node_passwordless,node_webauthn,node_user_id_mapping,node_multitenancy toneTeal
