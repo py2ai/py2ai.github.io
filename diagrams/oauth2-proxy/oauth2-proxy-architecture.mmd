@@ -1,0 +1,154 @@
+flowchart TD
+
+subgraph group_g_core["Process and configuration"]
+  node_main["main<br/>[main.go]"]
+  node_options[("options.Options<br/>[options.go]")]
+  node_cookieopt["options.Cookie<br/>[cookie.go]"]
+  node_sessionopt["options.SessionOptions<br/>[sessions.go]"]
+  node_validate["validation.Validate<br/>[options.go]"]
+end
+
+subgraph group_g_edge["Server and router"]
+  node_proxy["OAuthProxy<br/>[oauthproxy.go]"]
+  node_newproxy["NewOAuthProxy<br/>[oauthproxy.go]"]
+  node_mux{{"buildServeMux<br/>[oauthproxy.go]"}}
+  node_preauth["buildPreAuthChain<br/>[oauthproxy.go]"]
+end
+
+subgraph group_g_flow["Sign-in state machine"]
+  node_proxyhandler["Proxy<br/>[oauthproxy.go]"]
+  node_getauth["getAuthenticatedSession<br/>[oauthproxy.go]"]
+  node_authstart["doOAuthStart<br/>[oauthproxy.go]"]
+  node_callback["OAuthCallback<br/>[oauthproxy.go]"]
+  node_state["encodeState<br/>[oauthproxy.go]"]
+  node_csrf["cookies.CSRF<br/>[csrf.go]"]
+end
+
+subgraph group_g_sess["Session encoding and storage"]
+  node_sesschain["buildSessionChain<br/>[oauthproxy.go]"]
+  node_store{{"NewSessionStore<br/>[session_store.go]"}}
+  node_cookiestore["cookie.SessionStore<br/>[session_store.go]"]
+  node_manager["persistence.Manager<br/>[manager.go]"]
+  node_ticket["persistence.ticket<br/>[ticket.go]"]
+  node_redis[("redis.SessionStore<br/>[redis_store.go]")]
+  node_lock["redis.Lock<br/>[lock.go]"]
+  node_stored["StoredSessionLoader<br/>[stored_session.go]"]
+end
+
+subgraph group_g_crypto["Ciphers and signatures"]
+  node_cipher["encryption ciphers<br/>[cipher.go]"]
+  node_signed["encryption.SignedValue<br/>[utils.go]"]
+  node_state_sess["SessionState<br/>[session_state.go]"]
+end
+
+subgraph group_g_idp["Identity providers"]
+  node_provider{{"providers.Provider<br/>[providers.go]"}}
+  node_providerdata["ProviderData<br/>[provider_data.go]"]
+  node_oidc["OIDCProvider<br/>[oidc.go]"]
+  node_verifier["idTokenVerifier<br/>[verifier.go]"]
+end
+
+subgraph group_g_up["Upstream dispatch"]
+  node_upstream["multiUpstreamProxy<br/>[proxy.go]"]
+  node_httpup["httpUpstreamProxy<br/>[http.go]"]
+  node_staticup["staticResponseHandler<br/>[static.go]"]
+end
+
+subgraph group_g_trust["Client identity"]
+  node_netset[("ip.NetSet<br/>[net_set.go]")]
+end
+
+node_main -->|"loadConfiguration, L45"| node_options
+node_main -->|"validation.Validate, L66"| node_validate
+node_validate -->|"reads Options, L25"| node_options
+node_main -->|"NewOAuthProxy, L71"| node_newproxy
+node_newproxy -->|"NewSessionStore, L126"| node_store
+node_newproxy -->|"NewProvider, L141"| node_provider
+node_newproxy -->|"upstream.NewProxy, L161"| node_upstream
+node_newproxy -->|"buildPreAuthChain, L209"| node_preauth
+node_newproxy -->|"buildSessionChain, L213"| node_sesschain
+node_newproxy -->|"buildServeMux, L258"| node_mux
+node_newproxy -->|"returns the proxy, L264"| node_proxy
+node_options -->|"squashed Cookie, L39"| node_cookieopt
+node_options -->|"squashed Session, L40"| node_sessionopt
+node_mux -->|"callback route, L349"| node_callback
+node_mux -->|"catch-all, L340"| node_proxyhandler
+node_mux -->|"router middleware, L324"| node_preauth
+node_proxyhandler -->|"session check, L1079"| node_getauth
+node_proxyhandler -->|"SkipProviderButton, L1106"| node_authstart
+node_proxyhandler -->|"headersChain then upstream, L1091"| node_httpup
+node_authstart -->|"NewCSRF, L868"| node_csrf
+node_authstart -->|"encodeState, L885"| node_state
+node_callback -->|"decodeState, L929"| node_state
+node_callback -->|"LoadCSRFCookie, L939"| node_csrf
+node_callback -->|"redeemCode, L949"| node_oidc
+node_getauth -->|"Authorize, L1192"| node_provider
+node_sesschain -->|"NewStoredSessionLoader, L433"| node_stored
+node_sesschain -->|"RefreshSession hook, L436"| node_provider
+node_stored -->|"loads via store, L137"| node_manager
+node_stored -->|"ObtainLock, L170"| node_lock
+node_manager -->|"newTicket, L32"| node_ticket
+node_manager -->|"persistence.Store, L22"| node_redis
+node_ticket -->|"NewGCMCipher, L267"| node_cipher
+node_ticket -->|"SignedValue envelope, L238"| node_signed
+node_cookiestore -->|"NewCFBCipher, L169"| node_cipher
+node_cookiestore -->|"EncodeSessionState, L115"| node_state_sess
+node_store -->|"cookie type, L16"| node_cookiestore
+node_store -->|"redis type, L18"| node_redis
+node_state_sess -->|"Encrypt after LZ4, L185"| node_cipher
+node_provider -->|"Data, L23"| node_providerdata
+node_provider -->|"oidc case, L72"| node_oidc
+node_oidc -->|"verifyIDToken, L242"| node_verifier
+node_upstream -->|"registerHTTPUpstreamProxy, L91"| node_httpup
+node_upstream -->|"registerStaticResponseHandler, L79"| node_staticup
+node_proxyhandler -->|"IsAllowedRequest, L1183"| node_netset
+node_getauth -->|"trusted IP bypass, L592"| node_netset
+
+click node_main "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/main.go"
+click node_options "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/apis/options/options.go"
+click node_cookieopt "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/apis/options/cookie.go"
+click node_sessionopt "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/apis/options/sessions.go"
+click node_validate "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/validation/options.go"
+click node_proxy "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/oauthproxy.go"
+click node_newproxy "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/oauthproxy.go"
+click node_mux "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/oauthproxy.go"
+click node_preauth "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/oauthproxy.go"
+click node_sesschain "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/oauthproxy.go"
+click node_proxyhandler "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/oauthproxy.go"
+click node_getauth "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/oauthproxy.go"
+click node_authstart "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/oauthproxy.go"
+click node_callback "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/oauthproxy.go"
+click node_state "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/oauthproxy.go"
+click node_csrf "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/cookies/csrf.go"
+click node_store "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/sessions/session_store.go"
+click node_cookiestore "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/sessions/cookie/session_store.go"
+click node_manager "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/sessions/persistence/manager.go"
+click node_ticket "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/sessions/persistence/ticket.go"
+click node_redis "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/sessions/redis/redis_store.go"
+click node_lock "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/sessions/redis/lock.go"
+click node_stored "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/middleware/stored_session.go"
+click node_cipher "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/encryption/cipher.go"
+click node_signed "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/encryption/utils.go"
+click node_state_sess "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/apis/sessions/session_state.go"
+click node_provider "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/providers/providers.go"
+click node_providerdata "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/providers/provider_data.go"
+click node_oidc "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/providers/oidc.go"
+click node_verifier "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/providers/oidc/verifier.go"
+click node_upstream "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/upstream/proxy.go"
+click node_httpup "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/upstream/http.go"
+click node_staticup "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/upstream/static.go"
+click node_netset "https://github.com/oauth2-proxy/oauth2-proxy/blob/master/pkg/ip/net_set.go"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_main,node_options,node_cookieopt,node_sessionopt,node_validate,node_upstream,node_httpup,node_staticup toneBlue
+class node_proxy,node_newproxy,node_mux,node_preauth,node_netset toneAmber
+class node_proxyhandler,node_getauth,node_authstart,node_callback,node_state,node_csrf toneMint
+class node_sesschain,node_store,node_cookiestore,node_manager,node_ticket,node_redis,node_lock,node_stored toneRose
+class node_cipher,node_signed,node_state_sess toneIndigo
+class node_provider,node_providerdata,node_oidc,node_verifier toneTeal
