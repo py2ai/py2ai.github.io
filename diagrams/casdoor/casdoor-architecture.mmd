@@ -1,0 +1,143 @@
+flowchart TD
+
+subgraph group_entry["Entry &amp; Config"]
+  node_main_go["main.go runServer<br/>[main.go]"]
+  node_go_mod["go.mod &#40;go 1.26.0&#41;<br/>[go.mod]"]
+end
+
+subgraph group_routing["Routing &amp; Filters"]
+  node_router_go["routers.InitAPI<br/>[router.go]"]
+  node_authz_filter["ApiFilter<br/>[authz_filter.go]"]
+  node_static_filter["getWebBuildFolder<br/>[static_filter.go]"]
+  node_cors_filter["CorsFilter<br/>[cors_filter.go]"]
+  node_record_filter["RecordMessage<br/>[record.go]"]
+end
+
+subgraph group_signin["Sign-in Controllers"]
+  node_base_ctrl["controllers.ApiController<br/>[base.go]"]
+  node_auth_go["Login<br/>[auth.go]"]
+  node_handle_logged_in["HandleLoggedIn<br/>[auth.go]"]
+  node_account_go["Signup / Logout / GetAccount<br/>[account.go]"]
+end
+
+subgraph group_token["Token Issuance"]
+  node_token_go["GetOAuthToken<br/>[token.go]"]
+  node_token_oauth["object.GetOAuthToken<br/>[token_oauth.go]"]
+  node_token_jwt["JWT claims assembly<br/>[token_jwt.go]"]
+  node_token_obj["Token row<br/>[token.go]"]
+end
+
+subgraph group_domain["Object Layer"]
+  node_user_obj["User struct<br/>[user.go]"]
+  node_app_obj["Application struct<br/>[application.go]"]
+  node_org_obj["Organization struct<br/>[organization.go]"]
+  node_perm_obj["Permission / Enforcer<br/>[permission.go]"]
+  node_syncer_obj["Syncer<br/>[syncer.go]"]
+end
+
+subgraph group_data["Schema &amp; Boot"]
+  node_ormer_go["createTable<br/>[ormer.go]"]
+  node_ormer_sync["Ormer.sync<br/>[ormer.go]"]
+  node_init_go["InitDb / InitFromFile<br/>[init.go]"]
+end
+
+subgraph group_proto["Protocol Front Ends"]
+  node_cas_go["CAS handlers<br/>[cas.go]"]
+  node_saml_go["SAML handlers<br/>[saml.go]"]
+  node_scim_go["SCIM handlers<br/>[scim.go]"]
+  node_ldap_obj["Ldap struct<br/>[ldap.go]"]
+  node_ldap_server["StartLdapServer<br/>[server.go]"]
+  node_ldap_entry["buildUserSearchEntry<br/>[server.go]"]
+end
+
+subgraph group_build["Build &amp; Ship"]
+  node_dockerfile["Dockerfile"]
+  node_build_sh["build.sh<br/>[build.sh]"]
+end
+
+node_main_go -->|"routers.InitAPI&#40;&#41;"| node_router_go
+node_main_go -->|"object.CreateTables&#40;&#41;"| node_ormer_go
+node_main_go -->|"go ldap.StartLdapServer&#40;&#41;"| node_ldap_server
+node_main_go -->|"InsertFilter BeforeRouter"| node_authz_filter
+node_main_go -->|"InsertFilter BeforeRouter"| node_record_filter
+node_go_mod -->|"pins beego v2 and xorm"| node_main_go
+node_router_go -->|"NSInclude ApiController"| node_base_ctrl
+node_router_go -->|"SPA fallback for unknown paths"| node_static_filter
+node_router_go -->|"filter chain per namespace"| node_cors_filter
+node_base_ctrl -->|"method receiver"| node_auth_go
+node_base_ctrl -->|"method receiver"| node_account_go
+node_base_ctrl -->|"method receiver"| node_token_go
+node_base_ctrl -->|"RootController embeds it"| node_cas_go
+node_base_ctrl -->|"method receiver"| node_saml_go
+node_auth_go -->|"post-credential hand-off"| node_handle_logged_in
+node_handle_logged_in -->|"issue tokens for the response_type"| node_token_oauth
+node_token_go -->|"grantType switch"| node_token_oauth
+node_token_oauth -->|"claim assembly"| node_token_jwt
+node_token_oauth -->|"persist access and refresh token"| node_token_obj
+node_token_oauth -->|"validate client id and grants"| node_app_obj
+node_token_jwt -->|"project user fields into claims"| node_user_obj
+node_handle_logged_in -->|"session subject"| node_user_obj
+node_account_go -->|"signup insert, account read"| node_user_obj
+node_account_go -->|"tenant scoping by owner"| node_org_obj
+node_authz_filter -->|"casbin enforcement"| node_perm_obj
+node_perm_obj -->|"subject lookup"| node_user_obj
+node_init_go -->|"seed built-in admin"| node_user_obj
+node_ormer_go -->|"each table goes through sync"| node_ormer_sync
+node_ormer_sync -->|"Sync2 reads xorm tags"| node_user_obj
+node_ormer_sync -->|"Sync2 reads xorm tags"| node_token_obj
+node_init_go -->|"runs after CreateTables"| node_ormer_go
+node_syncer_obj -->|"upsert from upstream IdP"| node_user_obj
+node_ldap_server -->|"search result construction"| node_ldap_entry
+node_ldap_server -->|"handleBind reads Ldap config"| node_ldap_obj
+node_ldap_entry -->|"attribute projection"| node_user_obj
+node_ldap_server -->|"bind authenticates a User"| node_user_obj
+node_saml_go -->|"assertion subject"| node_user_obj
+node_cas_go -->|"CAS reuses the sign-in path"| node_handle_logged_in
+node_scim_go -->|"provision users"| node_user_obj
+node_dockerfile -->|"BACK stage runs it"| node_build_sh
+node_build_sh -->|"links server_$&#123;arch&#125;"| node_main_go
+
+click node_main_go "https://github.com/casdoor/casdoor/blob/master/main.go"
+click node_go_mod "https://github.com/casdoor/casdoor/blob/master/go.mod"
+click node_router_go "https://github.com/casdoor/casdoor/blob/master/routers/router.go"
+click node_authz_filter "https://github.com/casdoor/casdoor/blob/master/routers/authz_filter.go"
+click node_static_filter "https://github.com/casdoor/casdoor/blob/master/routers/static_filter.go"
+click node_cors_filter "https://github.com/casdoor/casdoor/blob/master/routers/cors_filter.go"
+click node_record_filter "https://github.com/casdoor/casdoor/blob/master/routers/record.go"
+click node_base_ctrl "https://github.com/casdoor/casdoor/blob/master/controllers/base.go"
+click node_auth_go "https://github.com/casdoor/casdoor/blob/master/controllers/auth.go"
+click node_handle_logged_in "https://github.com/casdoor/casdoor/blob/master/controllers/auth.go"
+click node_account_go "https://github.com/casdoor/casdoor/blob/master/controllers/account.go"
+click node_cas_go "https://github.com/casdoor/casdoor/blob/master/controllers/cas.go"
+click node_saml_go "https://github.com/casdoor/casdoor/blob/master/controllers/saml.go"
+click node_scim_go "https://github.com/casdoor/casdoor/blob/master/controllers/scim.go"
+click node_token_go "https://github.com/casdoor/casdoor/blob/master/controllers/token.go"
+click node_token_oauth "https://github.com/casdoor/casdoor/blob/master/object/token_oauth.go"
+click node_token_jwt "https://github.com/casdoor/casdoor/blob/master/object/token_jwt.go"
+click node_token_obj "https://github.com/casdoor/casdoor/blob/master/object/token.go"
+click node_user_obj "https://github.com/casdoor/casdoor/blob/master/object/user.go"
+click node_app_obj "https://github.com/casdoor/casdoor/blob/master/object/application.go"
+click node_org_obj "https://github.com/casdoor/casdoor/blob/master/object/organization.go"
+click node_perm_obj "https://github.com/casdoor/casdoor/blob/master/object/permission.go"
+click node_syncer_obj "https://github.com/casdoor/casdoor/blob/master/object/syncer.go"
+click node_ldap_obj "https://github.com/casdoor/casdoor/blob/master/object/ldap.go"
+click node_ormer_go "https://github.com/casdoor/casdoor/blob/master/object/ormer.go"
+click node_ormer_sync "https://github.com/casdoor/casdoor/blob/master/object/ormer.go"
+click node_init_go "https://github.com/casdoor/casdoor/blob/master/object/init.go"
+click node_ldap_server "https://github.com/casdoor/casdoor/blob/master/ldap/server.go"
+click node_ldap_entry "https://github.com/casdoor/casdoor/blob/master/ldap/server.go"
+click node_build_sh "https://github.com/casdoor/casdoor/blob/master/build.sh"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_main_go,node_go_mod,node_cas_go,node_saml_go,node_scim_go,node_ldap_obj,node_ldap_server,node_ldap_entry toneBlue
+class node_router_go,node_authz_filter,node_static_filter,node_cors_filter,node_record_filter,node_dockerfile,node_build_sh toneAmber
+class node_base_ctrl,node_auth_go,node_handle_logged_in,node_account_go toneMint
+class node_token_go,node_token_oauth,node_token_jwt,node_token_obj toneRose
+class node_user_obj,node_app_obj,node_org_obj,node_perm_obj,node_syncer_obj toneIndigo
+class node_ormer_go,node_ormer_sync,node_init_go toneTeal
