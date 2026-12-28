@@ -1,0 +1,579 @@
+{
+  "owner": "dexidp",
+  "repo": "dex",
+  "branch": "master",
+  "groups": [
+    {
+      "id": "boot",
+      "name": "Boot & Config",
+      "label": "Boot & Config"
+    },
+    {
+      "id": "http",
+      "name": "HTTP Surface",
+      "label": "HTTP Surface"
+    },
+    {
+      "id": "login",
+      "name": "Login Flow",
+      "label": "Login Flow"
+    },
+    {
+      "id": "grants",
+      "name": "Token Endpoints",
+      "label": "Token Endpoints"
+    },
+    {
+      "id": "mint",
+      "name": "Token Minting",
+      "label": "Token Minting"
+    },
+    {
+      "id": "idp",
+      "name": "Federation",
+      "label": "Federation"
+    },
+    {
+      "id": "store",
+      "name": "Persistence",
+      "label": "Persistence"
+    },
+    {
+      "id": "ops",
+      "name": "Reliability & Ops",
+      "label": "Reliability & Ops"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "cmd_main",
+      "label": "main",
+      "file": "main.go",
+      "path": "cmd/dex/main.go",
+      "group": "Boot & Config",
+      "groupId": "boot",
+      "desc": "Cobra root with exactly two subcommands, serve and version; running dex with neither prints help and exits 2."
+    },
+    {
+      "id": "cmd_serve",
+      "label": "runServe",
+      "file": "serve.go",
+      "path": "cmd/dex/serve.go",
+      "group": "Boot & Config",
+      "groupId": "boot",
+      "desc": "Opens storage with a five-step backoff, wraps it with static clients, passwords and connectors, opens the signer, then hands everything to server.NewServer."
+    },
+    {
+      "id": "cmd_config",
+      "label": "Config + storages map",
+      "file": "config.go",
+      "path": "cmd/dex/config.go",
+      "group": "Boot & Config",
+      "groupId": "boot",
+      "desc": "StorageConfig.Open(logger) is the seam; getORMBasedSQLStorage picks ent or the legacy SQL layer per the ent feature flag."
+    },
+    {
+      "id": "server_core",
+      "label": "newServer",
+      "file": "server.go",
+      "path": "server/server.go",
+      "group": "HTTP Surface",
+      "groupId": "http",
+      "desc": "Builds session.Manager before tokens.Issuer because the issuer reads the manager for the sid claim, then mounts ten domain handlers and starts garbage collection."
+    },
+    {
+      "id": "router",
+      "label": "router.Mux",
+      "file": "router.go",
+      "path": "server/router/router.go",
+      "group": "HTTP Surface",
+      "groupId": "http",
+      "desc": "Prefixes every route with the issuer path, appends {$} to a trailing slash so it cannot match a subtree, and answers unlisted methods with 405."
+    },
+    {
+      "id": "discovery",
+      "label": "discovery.Handler",
+      "file": "discovery.go",
+      "path": "server/discovery/discovery.go",
+      "group": "HTTP Surface",
+      "groupId": "http",
+      "desc": "Serves /.well-known/openid-configuration and /keys from one handler built once from config, so the discovery document and the key set cannot drift apart."
+    },
+    {
+      "id": "authflow",
+      "label": "authflow routes",
+      "file": "handler.go",
+      "path": "server/authflow/handler.go",
+      "group": "Login Flow",
+      "groupId": "login",
+      "desc": "Five routes: /auth, /auth/{connector}, /auth/{connector}/login, /callback and /callback/{connector}; the bare /callback deletes every X-Remote-* header first."
+    },
+    {
+      "id": "auth_session",
+      "label": "session.Manager",
+      "file": "session.go",
+      "path": "server/session/session.go",
+      "group": "Login Flow",
+      "groupId": "login",
+      "desc": "Owns the session cookie, SSO sharing across clients, and auth-session CRUD; the cookie is the device, so a phone login leaves the laptop session alone."
+    },
+    {
+      "id": "consent",
+      "label": "consent.Handler",
+      "file": "consent.go",
+      "path": "server/consent/consent.go",
+      "group": "Login Flow",
+      "groupId": "login",
+      "desc": "Mounted at /approval; records approved scopes per client on the UserIdentity and redirects back to /auth, never directly to another step."
+    },
+    {
+      "id": "mfa",
+      "label": "mfa.Handler",
+      "file": "handler.go",
+      "path": "server/mfa/handler.go",
+      "group": "Login Flow",
+      "groupId": "login",
+      "desc": "TOTP plus WebAuthn routes under /mfa; a TOTP code is single-use because LastUsedCounter rejects any counter at or below the last accepted one."
+    },
+    {
+      "id": "logout",
+      "label": "logout.Handler",
+      "file": "logout.go",
+      "path": "server/logout/logout.go",
+      "group": "Login Flow",
+      "groupId": "login",
+      "desc": "RP-initiated logout at /logout and /logout/callback, carrying post_logout_redirect_uri plus opaque connector state so a captured callback cannot be replayed."
+    },
+    {
+      "id": "grants",
+      "label": "token dispatch",
+      "file": "grants.go",
+      "path": "server/grants/grants.go",
+      "group": "Token Endpoints",
+      "groupId": "grants",
+      "desc": "register() only mounts grants named in SupportedGrantTypes, so disabling a grant in config removes it from the endpoint entirely."
+    },
+    {
+      "id": "authcode_grant",
+      "label": "authorization_code",
+      "file": "authcode.go",
+      "path": "server/grants/authcode.go",
+      "group": "Token Endpoints",
+      "groupId": "grants",
+      "desc": "Verifies PKCE and redirect_uri, then deletes the code before minting: DeleteAuthCode is the atomic single-use gate that serializes concurrent redemptions."
+    },
+    {
+      "id": "refresh_grant",
+      "label": "refresh_token",
+      "file": "refresh.go",
+      "path": "server/grants/refresh.go",
+      "group": "Token Endpoints",
+      "groupId": "grants",
+      "desc": "Calls the connector's Refresh outside any storage transaction, then rotates the stored token under an updater closure."
+    },
+    {
+      "id": "device",
+      "label": "device grant",
+      "file": "device.go",
+      "path": "server/device/device.go",
+      "group": "Token Endpoints",
+      "groupId": "grants",
+      "desc": "Four routes; the poll statuses it returns are authorization_pending, slow_down, expired_token and complete."
+    },
+    {
+      "id": "tokens_issuer",
+      "label": "Issuer.Issue",
+      "file": "issuer.go",
+      "path": "server/tokens/issuer.go",
+      "group": "Token Minting",
+      "groupId": "mint",
+      "desc": "One mint path for every standard grant; access tokens carry ID token claims and become at+jwt only for clients holding an ID-JAG policy."
+    },
+    {
+      "id": "tokens_claims",
+      "label": "IDTokenClaims",
+      "file": "claims.go",
+      "path": "server/tokens/claims.go",
+      "group": "Token Minting",
+      "groupId": "mint",
+      "desc": "at_hash and c_hash are the left half of the digest for the signing algorithm, base64url: SHA-256 for RS256/ES256, SHAKE256 at 64 bytes for ML-DSA."
+    },
+    {
+      "id": "signer",
+      "label": "Signer interface",
+      "file": "signer.go",
+      "path": "server/signer/signer.go",
+      "group": "Token Minting",
+      "groupId": "mint",
+      "desc": "RotationScheduler is a separate optional interface; the keys endpoint uses NextRotation to shorten cache lifetime before a scheduled change."
+    },
+    {
+      "id": "signer_local",
+      "label": "localSigner",
+      "file": "local.go",
+      "path": "server/signer/local.go",
+      "group": "Token Minting",
+      "groupId": "mint",
+      "desc": "Signs with the cached key, but reads keys straight from storage for ValidationKeys so a key rotated by another replica is served immediately."
+    },
+    {
+      "id": "signer_rotation",
+      "label": "keyRotator",
+      "file": "rotation.go",
+      "path": "server/signer/rotation.go",
+      "group": "Token Minting",
+      "groupId": "mint",
+      "desc": "Rotation runs through UpdateKeys; the loser of a race gets errAlreadyRotated (another instance rotated) and keeps the current key."
+    },
+    {
+      "id": "expiry_policy",
+      "label": "ExpiryPolicy",
+      "file": "expiry.go",
+      "path": "server/tokens/expiry.go",
+      "group": "Token Minting",
+      "groupId": "mint",
+      "desc": "Per-connector overrides may only tighten the global lifetimes: a looser field is rejected and the global value kept."
+    },
+    {
+      "id": "connector_iface",
+      "label": "capability interfaces",
+      "file": "connector.go",
+      "path": "connector/connector.go",
+      "group": "Federation",
+      "groupId": "idp",
+      "desc": "Also defines typed failures the server maps to HTTP codes: AccessDeniedError to 403, InvalidGrantError to 400, UpstreamUnavailableError to 5xx."
+    },
+    {
+      "id": "connectors_cache",
+      "label": "connectors.Cache",
+      "file": "connectors.go",
+      "path": "server/connectors/connectors.go",
+      "group": "Federation",
+      "groupId": "idp",
+      "desc": "Keeps opened connectors by ID, invalidates on connector CRUD through the gRPC API, and re-applies per-connector expiry overrides on load."
+    },
+    {
+      "id": "conn_oidc",
+      "label": "oidc connector",
+      "file": "oidc.go",
+      "path": "connector/oidc/oidc.go",
+      "group": "Federation",
+      "groupId": "idp",
+      "desc": "Generic upstream OIDC: discovery, code exchange and claim mapping; the recommended path for federating to another identity provider."
+    },
+    {
+      "id": "conn_ldap",
+      "label": "ldap connector",
+      "file": "ldap.go",
+      "path": "connector/ldap/ldap.go",
+      "group": "Federation",
+      "groupId": "idp",
+      "desc": "PasswordConnector over LDAP bind, with group search filters and optional Kerberos (SPNEGO) support in the sibling file."
+    },
+    {
+      "id": "conn_saml",
+      "label": "saml connector",
+      "file": "saml.go",
+      "path": "connector/saml/saml.go",
+      "group": "Federation",
+      "groupId": "idp",
+      "desc": "HTTP POST binding: signs an AuthnRequest, verifies the response signature and InResponseTo, and implements stateful logout so the LogoutResponse cannot be replayed."
+    },
+    {
+      "id": "storage_api",
+      "label": "Storage interface",
+      "file": "storage.go",
+      "path": "storage/storage.go",
+      "group": "Persistence",
+      "groupId": "store",
+      "desc": "NewID mixes a letter with base32 of 16 random bytes so Kubernetes object names stay valid; NewUserCode draws 8 chars from a 20-letter no-vowel alphabet."
+    },
+    {
+      "id": "store_k8s",
+      "label": "kubernetes CRD store",
+      "file": "storage.go",
+      "path": "storage/kubernetes/storage.go",
+      "group": "Persistence",
+      "groupId": "store",
+      "desc": "Object storage through twelve CRDs in group dex.coreos.com, including the legacy plurals signingkeies and offlinesessionses."
+    },
+    {
+      "id": "store_etcd",
+      "label": "etcd store",
+      "file": "etcd.go",
+      "path": "storage/etcd/etcd.go",
+      "group": "Persistence",
+      "groupId": "store",
+      "desc": "Eleven key prefixes (client/, auth_code/, refresh_token/, auth_req/, password/, offline_session/, connector/, device_req/, device_token/, user_identity/, auth_session/) plus one keys entry."
+    },
+    {
+      "id": "store_ent",
+      "label": "ent/SQL store",
+      "file": "sqlite.go",
+      "path": "storage/ent/sqlite.go",
+      "group": "Persistence",
+      "groupId": "store",
+      "desc": "ent-based backend for sqlite3, postgres and mysql, selected at config time by the ent feature flag over the hand-written SQL layer."
+    },
+    {
+      "id": "store_memory",
+      "label": "memory store",
+      "file": "memory.go",
+      "path": "storage/memory/memory.go",
+      "group": "Persistence",
+      "groupId": "store",
+      "desc": "One mutex plus eleven maps and a composite (userID, connID) key for identities and offline sessions; tx() is the whole transaction story."
+    },
+    {
+      "id": "backchannel",
+      "label": "backchannel.Notifier",
+      "file": "backchannel.go",
+      "path": "server/backchannel/backchannel.go",
+      "group": "Reliability & Ops",
+      "groupId": "ops",
+      "desc": "Signs a logout token and POSTs it to each client's backchannel_logout_uri when a session ends, so an RP learns about logout without the browser."
+    }
+  ],
+  "edges": [
+    {
+      "from": "cmd_main",
+      "to": "cmd_serve",
+      "label": "commandServe()"
+    },
+    {
+      "from": "cmd_serve",
+      "to": "cmd_config",
+      "label": "unmarshal + validate"
+    },
+    {
+      "from": "cmd_serve",
+      "to": "server_core",
+      "label": "server.NewServer"
+    },
+    {
+      "from": "cmd_serve",
+      "to": "signer",
+      "label": "signer.type switch"
+    },
+    {
+      "from": "cmd_serve",
+      "to": "storage_api",
+      "label": "openStorage backoff"
+    },
+    {
+      "from": "cmd_config",
+      "to": "store_ent",
+      "label": "ent feature flag"
+    },
+    {
+      "from": "server_core",
+      "to": "router",
+      "label": "router.New"
+    },
+    {
+      "from": "router",
+      "to": "authflow",
+      "label": "mount /auth"
+    },
+    {
+      "from": "router",
+      "to": "grants",
+      "label": "mount /token"
+    },
+    {
+      "from": "router",
+      "to": "device",
+      "label": "mount /device"
+    },
+    {
+      "from": "server_core",
+      "to": "discovery",
+      "label": "built once"
+    },
+    {
+      "from": "server_core",
+      "to": "tokens_issuer",
+      "label": "tokens.NewIssuer"
+    },
+    {
+      "from": "server_core",
+      "to": "connectors_cache",
+      "label": "openConnectors"
+    },
+    {
+      "from": "authflow",
+      "to": "auth_session",
+      "label": "cookie / SSO lookup"
+    },
+    {
+      "from": "authflow",
+      "to": "consent",
+      "label": "redirect to /approval"
+    },
+    {
+      "from": "authflow",
+      "to": "mfa",
+      "label": "redirect to /mfa"
+    },
+    {
+      "from": "authflow",
+      "to": "connector_iface",
+      "label": "LoginURL / HandleCallback"
+    },
+    {
+      "from": "authflow",
+      "to": "tokens_issuer",
+      "label": "authorization response"
+    },
+    {
+      "from": "authflow",
+      "to": "storage_api",
+      "label": "AuthRequest CRUD"
+    },
+    {
+      "from": "logout",
+      "to": "auth_session",
+      "label": "end session"
+    },
+    {
+      "from": "logout",
+      "to": "connector_iface",
+      "label": "upstream logout URL"
+    },
+    {
+      "from": "logout",
+      "to": "backchannel",
+      "label": "notify RPs"
+    },
+    {
+      "from": "grants",
+      "to": "authcode_grant",
+      "label": "grant_type=authorization_code"
+    },
+    {
+      "from": "grants",
+      "to": "refresh_grant",
+      "label": "grant_type=refresh_token"
+    },
+    {
+      "from": "grants",
+      "to": "tokens_issuer",
+      "label": "issueTokens"
+    },
+    {
+      "from": "grants",
+      "to": "connector_iface",
+      "label": "resolveConnector"
+    },
+    {
+      "from": "authcode_grant",
+      "to": "storage_api",
+      "label": "DeleteAuthCode gate"
+    },
+    {
+      "from": "refresh_grant",
+      "to": "connector_iface",
+      "label": "Refresh(ctx, identity)"
+    },
+    {
+      "from": "refresh_grant",
+      "to": "expiry_policy",
+      "label": "rotation + lifetimes"
+    },
+    {
+      "from": "device",
+      "to": "grants",
+      "label": "ExchangeAuthCode"
+    },
+    {
+      "from": "device",
+      "to": "storage_api",
+      "label": "DeviceRequest / DeviceToken"
+    },
+    {
+      "from": "tokens_issuer",
+      "to": "signer",
+      "label": "SignWithType"
+    },
+    {
+      "from": "tokens_issuer",
+      "to": "tokens_claims",
+      "label": "at_hash / c_hash / sub"
+    },
+    {
+      "from": "tokens_issuer",
+      "to": "expiry_policy",
+      "label": "IDTokensValidFor"
+    },
+    {
+      "from": "tokens_issuer",
+      "to": "storage_api",
+      "label": "refresh store"
+    },
+    {
+      "from": "signer",
+      "to": "signer_local",
+      "label": "type local"
+    },
+    {
+      "from": "signer_local",
+      "to": "signer_rotation",
+      "label": "rotate()"
+    },
+    {
+      "from": "signer_local",
+      "to": "storage_api",
+      "label": "GetKeys / UpdateKeys"
+    },
+    {
+      "from": "connectors_cache",
+      "to": "connector_iface",
+      "label": "Open()"
+    },
+    {
+      "from": "connector_iface",
+      "to": "conn_oidc",
+      "label": "CallbackConnector"
+    },
+    {
+      "from": "connector_iface",
+      "to": "conn_ldap",
+      "label": "PasswordConnector"
+    },
+    {
+      "from": "connector_iface",
+      "to": "conn_saml",
+      "label": "SAMLConnector"
+    },
+    {
+      "from": "connectors_cache",
+      "to": "expiry_policy",
+      "label": "OnLoad upsert"
+    },
+    {
+      "from": "storage_api",
+      "to": "store_k8s",
+      "label": "type kubernetes"
+    },
+    {
+      "from": "storage_api",
+      "to": "store_etcd",
+      "label": "type etcd"
+    },
+    {
+      "from": "storage_api",
+      "to": "store_ent",
+      "label": "type sqlite3/postgres/mysql"
+    },
+    {
+      "from": "storage_api",
+      "to": "store_memory",
+      "label": "type memory"
+    },
+    {
+      "from": "backchannel",
+      "to": "signer",
+      "label": "sign logout token"
+    }
+  ]
+}

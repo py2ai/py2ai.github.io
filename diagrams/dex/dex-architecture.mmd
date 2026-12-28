@@ -1,0 +1,153 @@
+flowchart TD
+
+subgraph group_boot["Boot &amp; Config"]
+  node_cmd_main["main<br/>[main.go]"]
+  node_cmd_serve["runServe<br/>[serve.go]"]
+  node_cmd_config["Config + storages map<br/>[config.go]"]
+end
+
+subgraph group_http["HTTP Surface"]
+  node_server_core["newServer<br/>[server.go]"]
+  node_router["router.Mux<br/>[router.go]"]
+  node_discovery["discovery.Handler<br/>[discovery.go]"]
+end
+
+subgraph group_login["Login Flow"]
+  node_authflow["authflow routes<br/>[handler.go]"]
+  node_auth_session["session.Manager<br/>[session.go]"]
+  node_consent["consent.Handler<br/>[consent.go]"]
+  node_mfa["mfa.Handler<br/>[handler.go]"]
+  node_logout["logout.Handler<br/>[logout.go]"]
+end
+
+subgraph group_grants["Token Endpoints"]
+  node_grants["token dispatch<br/>[grants.go]"]
+  node_authcode_grant["authorization_code<br/>[authcode.go]"]
+  node_refresh_grant["refresh_token<br/>[refresh.go]"]
+  node_device["device grant<br/>[device.go]"]
+end
+
+subgraph group_mint["Token Minting"]
+  node_tokens_issuer["Issuer.Issue<br/>[issuer.go]"]
+  node_tokens_claims["IDTokenClaims<br/>[claims.go]"]
+  node_signer["Signer interface<br/>[signer.go]"]
+  node_signer_local["localSigner<br/>[local.go]"]
+  node_signer_rotation["keyRotator<br/>[rotation.go]"]
+  node_expiry_policy["ExpiryPolicy<br/>[expiry.go]"]
+end
+
+subgraph group_idp["Federation"]
+  node_connector_iface["capability interfaces<br/>[connector.go]"]
+  node_connectors_cache["connectors.Cache<br/>[connectors.go]"]
+  node_conn_oidc["oidc connector<br/>[oidc.go]"]
+  node_conn_ldap["ldap connector<br/>[ldap.go]"]
+  node_conn_saml["saml connector<br/>[saml.go]"]
+end
+
+subgraph group_store["Persistence"]
+  node_storage_api["Storage interface<br/>[storage.go]"]
+  node_store_k8s["kubernetes CRD store<br/>[storage.go]"]
+  node_store_etcd["etcd store<br/>[etcd.go]"]
+  node_store_ent["ent/SQL store<br/>[sqlite.go]"]
+  node_store_memory["memory store<br/>[memory.go]"]
+end
+
+subgraph group_ops["Reliability &amp; Ops"]
+  node_backchannel["backchannel.Notifier<br/>[backchannel.go]"]
+end
+
+node_cmd_main -->|"commandServe&#40;&#41;"| node_cmd_serve
+node_cmd_serve -->|"unmarshal + validate"| node_cmd_config
+node_cmd_serve -->|"server.NewServer"| node_server_core
+node_cmd_serve -->|"signer.type switch"| node_signer
+node_cmd_serve -->|"openStorage backoff"| node_storage_api
+node_cmd_config -->|"ent feature flag"| node_store_ent
+node_server_core -->|"router.New"| node_router
+node_router -->|"mount /auth"| node_authflow
+node_router -->|"mount /token"| node_grants
+node_router -->|"mount /device"| node_device
+node_server_core -->|"built once"| node_discovery
+node_server_core -->|"tokens.NewIssuer"| node_tokens_issuer
+node_server_core -->|"openConnectors"| node_connectors_cache
+node_authflow -->|"cookie / SSO lookup"| node_auth_session
+node_authflow -->|"redirect to /approval"| node_consent
+node_authflow -->|"redirect to /mfa"| node_mfa
+node_authflow -->|"LoginURL / HandleCallback"| node_connector_iface
+node_authflow -->|"authorization response"| node_tokens_issuer
+node_authflow -->|"AuthRequest CRUD"| node_storage_api
+node_logout -->|"end session"| node_auth_session
+node_logout -->|"upstream logout URL"| node_connector_iface
+node_logout -->|"notify RPs"| node_backchannel
+node_grants -->|"grant_type=authorization_code"| node_authcode_grant
+node_grants -->|"grant_type=refresh_token"| node_refresh_grant
+node_grants -->|"issueTokens"| node_tokens_issuer
+node_grants -->|"resolveConnector"| node_connector_iface
+node_authcode_grant -->|"DeleteAuthCode gate"| node_storage_api
+node_refresh_grant -->|"Refresh&#40;ctx, identity&#41;"| node_connector_iface
+node_refresh_grant -->|"rotation + lifetimes"| node_expiry_policy
+node_device -->|"ExchangeAuthCode"| node_grants
+node_device -->|"DeviceRequest / DeviceToken"| node_storage_api
+node_tokens_issuer -->|"SignWithType"| node_signer
+node_tokens_issuer -->|"at_hash / c_hash / sub"| node_tokens_claims
+node_tokens_issuer -->|"IDTokensValidFor"| node_expiry_policy
+node_tokens_issuer -->|"refresh store"| node_storage_api
+node_signer -->|"type local"| node_signer_local
+node_signer_local -->|"rotate&#40;&#41;"| node_signer_rotation
+node_signer_local -->|"GetKeys / UpdateKeys"| node_storage_api
+node_connectors_cache -->|"Open&#40;&#41;"| node_connector_iface
+node_connector_iface -->|"CallbackConnector"| node_conn_oidc
+node_connector_iface -->|"PasswordConnector"| node_conn_ldap
+node_connector_iface -->|"SAMLConnector"| node_conn_saml
+node_connectors_cache -->|"OnLoad upsert"| node_expiry_policy
+node_storage_api -->|"type kubernetes"| node_store_k8s
+node_storage_api -->|"type etcd"| node_store_etcd
+node_storage_api -->|"type sqlite3/postgres/mysql"| node_store_ent
+node_storage_api -->|"type memory"| node_store_memory
+node_backchannel -->|"sign logout token"| node_signer
+
+click node_cmd_main "https://github.com/dexidp/dex/blob/master/cmd/dex/main.go"
+click node_cmd_serve "https://github.com/dexidp/dex/blob/master/cmd/dex/serve.go"
+click node_cmd_config "https://github.com/dexidp/dex/blob/master/cmd/dex/config.go"
+click node_server_core "https://github.com/dexidp/dex/blob/master/server/server.go"
+click node_router "https://github.com/dexidp/dex/blob/master/server/router/router.go"
+click node_discovery "https://github.com/dexidp/dex/blob/master/server/discovery/discovery.go"
+click node_authflow "https://github.com/dexidp/dex/blob/master/server/authflow/handler.go"
+click node_auth_session "https://github.com/dexidp/dex/blob/master/server/session/session.go"
+click node_consent "https://github.com/dexidp/dex/blob/master/server/consent/consent.go"
+click node_mfa "https://github.com/dexidp/dex/blob/master/server/mfa/handler.go"
+click node_logout "https://github.com/dexidp/dex/blob/master/server/logout/logout.go"
+click node_grants "https://github.com/dexidp/dex/blob/master/server/grants/grants.go"
+click node_authcode_grant "https://github.com/dexidp/dex/blob/master/server/grants/authcode.go"
+click node_refresh_grant "https://github.com/dexidp/dex/blob/master/server/grants/refresh.go"
+click node_device "https://github.com/dexidp/dex/blob/master/server/device/device.go"
+click node_tokens_issuer "https://github.com/dexidp/dex/blob/master/server/tokens/issuer.go"
+click node_tokens_claims "https://github.com/dexidp/dex/blob/master/server/tokens/claims.go"
+click node_signer "https://github.com/dexidp/dex/blob/master/server/signer/signer.go"
+click node_signer_local "https://github.com/dexidp/dex/blob/master/server/signer/local.go"
+click node_signer_rotation "https://github.com/dexidp/dex/blob/master/server/signer/rotation.go"
+click node_expiry_policy "https://github.com/dexidp/dex/blob/master/server/tokens/expiry.go"
+click node_connector_iface "https://github.com/dexidp/dex/blob/master/connector/connector.go"
+click node_connectors_cache "https://github.com/dexidp/dex/blob/master/server/connectors/connectors.go"
+click node_conn_oidc "https://github.com/dexidp/dex/blob/master/connector/oidc/oidc.go"
+click node_conn_ldap "https://github.com/dexidp/dex/blob/master/connector/ldap/ldap.go"
+click node_conn_saml "https://github.com/dexidp/dex/blob/master/connector/saml/saml.go"
+click node_storage_api "https://github.com/dexidp/dex/blob/master/storage/storage.go"
+click node_store_k8s "https://github.com/dexidp/dex/blob/master/storage/kubernetes/storage.go"
+click node_store_etcd "https://github.com/dexidp/dex/blob/master/storage/etcd/etcd.go"
+click node_store_ent "https://github.com/dexidp/dex/blob/master/storage/ent/sqlite.go"
+click node_store_memory "https://github.com/dexidp/dex/blob/master/storage/memory/memory.go"
+click node_backchannel "https://github.com/dexidp/dex/blob/master/server/backchannel/backchannel.go"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cmd_main,node_cmd_serve,node_cmd_config,node_storage_api,node_store_k8s,node_store_etcd,node_store_ent,node_store_memory toneBlue
+class node_server_core,node_router,node_discovery,node_backchannel toneAmber
+class node_authflow,node_auth_session,node_consent,node_mfa,node_logout toneMint
+class node_grants,node_authcode_grant,node_refresh_grant,node_device toneRose
+class node_tokens_issuer,node_tokens_claims,node_signer,node_signer_local,node_signer_rotation,node_expiry_policy toneIndigo
+class node_connector_iface,node_connectors_cache,node_conn_oidc,node_conn_ldap,node_conn_saml toneTeal
