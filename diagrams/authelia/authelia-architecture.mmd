@@ -1,0 +1,143 @@
+flowchart TD
+
+subgraph group_g_boot["Boot &amp; routing"]
+  node_main{{"main<br/>[main.go]"}}
+  node_rootcmd["commands.NewRootCmd<br/>[root.go]"]
+  node_providers["middlewares.Providers<br/>[types.go]"]
+  node_router["newRouterMain<br/>[handlers.go]"]
+  node_bridge["BridgeBuilder<br/>[bridge.go]"]
+  node_authzendpoint["AuthzEndpoint<br/>[authz_endpoint.go]"]
+end
+
+subgraph group_g_config["Configuration schema"]
+  node_configprovider[("configuration.Provider<br/>[provider.go]")]
+  node_validator["ValidateConfiguration<br/>[configuration.go]"]
+  node_schemareg["schema.Regulation<br/>[regulation.go]"]
+end
+
+subgraph group_g_decision["Object building &amp; policy"]
+  node_authorizer["Authorizer<br/>[authorizer.go]"]
+  node_rule["AccessControlRule"]
+  node_authzhandler{{"Authz.Handler<br/>[handler_authz.go]"}}
+  node_authzutil["isAuthzResult"]
+  node_fwdobject["handleAuthzGetObjectForwardAuth"]
+  node_extobject["handleAuthzGetObjectExtAuthz"]
+end
+
+subgraph group_g_authn["Factors &amp; login handlers"]
+  node_firstfactor["FirstFactorPasswordPOST"]
+  node_webauthn["WebAuthnAssertionPOST"]
+  node_totp["TimeBasedOneTimePasswordPOST"]
+  node_duo["duo.Production<br/>[duo.go]"]
+  node_resetpassword["ResetPasswordPOST"]
+  node_userprovider["FileUserProvider"]
+end
+
+subgraph group_g_session["Cookie codec &amp; strategies"]
+  node_codec["SecureCodec<br/>[codec.go]"]
+  node_cookies["session strategy cookies"]
+  node_sessionprovider["session.Provider<br/>[provider.go]"]
+end
+
+subgraph group_g_storage["SQL backends &amp; encryption"]
+  node_storageprovider[("storage.NewProvider<br/>[sql_provider.go]")]
+  node_sessionsql[("NewSessionRepository")]
+  node_encryption["SchemaEncryptionChangeKey"]
+  node_aad["EncryptionAAD<br/>[encryption_aad.go]"]
+  node_crypto["utils.Encrypt<br/>[crypto.go]"]
+end
+
+subgraph group_g_ops["Regulation, mail, migrations"]
+  node_regulator["Regulator<br/>[regulator.go]"]
+  node_notifier["SMTPNotifier<br/>[smtp_notifier.go]"]
+  node_templates["templates.Provider<br/>[embed.go]"]
+  node_migrations["loadMigrations<br/>[migrations.go]"]
+end
+
+node_main -->|"Execute, L20"| node_rootcmd
+node_rootcmd -->|"config load, L32"| node_configprovider
+node_rootcmd -->|"validate, L38"| node_validator
+node_rootcmd -->|"NewProviders, context.go L179"| node_providers
+node_validator -->|"validates fields"| node_schemareg
+node_providers -->|"util.go L62"| node_authorizer
+node_providers -->|"util.go L50"| node_storageprovider
+node_providers -->|"util.go L66"| node_regulator
+node_providers -->|"session.NewProvider"| node_sessionprovider
+node_providers -->|"util.go L85"| node_notifier
+node_rootcmd -->|"RunAll, L119"| node_router
+node_router -->|"NewBridgeBuilder"| node_bridge
+node_router -->|"marks authz routes"| node_authzendpoint
+node_authzendpoint -->|"Authz.Handler, L154"| node_authzhandler
+node_authzhandler -->|"forward auth headers"| node_fwdobject
+node_authzhandler -->|"ext_authz host"| node_extobject
+node_authzhandler -->|"GetRequiredLevel, L204"| node_authorizer
+node_authorizer -->|"rule.IsMatch, L60"| node_rule
+node_authzhandler -->|"isAuthzResult, L218"| node_authzutil
+node_authzhandler -->|"authz manager, L178"| node_sessionprovider
+node_authzhandler -->|"BanCheck, authn L485"| node_regulator
+node_firstfactor -->|"CheckUserPassword"| node_userprovider
+node_firstfactor -->|"HandleAttempt"| node_regulator
+node_firstfactor -->|"session open"| node_sessionprovider
+node_totp -->|"TOTP config lookup"| node_storageprovider
+node_webauthn -->|"credential lookup"| node_storageprovider
+node_duo -->|"Duo device state"| node_sessionprovider
+node_resetpassword -->|"Send mail, L273"| node_notifier
+node_resetpassword -->|"UpdatePassword"| node_userprovider
+node_sessionprovider -->|"NewCodec, codec L36"| node_codec
+node_sessionprovider -->|"cookie builders"| node_cookies
+node_sessionprovider -->|"Repository, L18"| node_sessionsql
+node_sessionsql -->|"conn, L612"| node_storageprovider
+node_storageprovider -->|"key rotation, L86"| node_encryption
+node_encryption -->|"utils.Encrypt, L824"| node_crypto
+node_encryption -->|"aadForSchemaVersion"| node_aad
+node_storageprovider -->|"loadMigrations, L57"| node_migrations
+node_regulator -->|"AppendAuthenticationLog"| node_storageprovider
+node_notifier -->|"EmailTemplate"| node_templates
+
+click node_main "https://github.com/authelia/authelia/blob/master/cmd/authelia/main.go"
+click node_rootcmd "https://github.com/authelia/authelia/blob/master/internal/commands/root.go"
+click node_providers "https://github.com/authelia/authelia/blob/master/internal/middlewares/types.go"
+click node_router "https://github.com/authelia/authelia/blob/master/internal/server/handlers.go"
+click node_bridge "https://github.com/authelia/authelia/blob/master/internal/middlewares/bridge.go"
+click node_authzendpoint "https://github.com/authelia/authelia/blob/master/internal/middlewares/authz_endpoint.go"
+click node_configprovider "https://github.com/authelia/authelia/blob/master/internal/configuration/provider.go"
+click node_validator "https://github.com/authelia/authelia/blob/master/internal/configuration/validator/configuration.go"
+click node_schemareg "https://github.com/authelia/authelia/blob/master/internal/configuration/schema/regulation.go"
+click node_authorizer "https://github.com/authelia/authelia/blob/master/internal/authorization/authorizer.go"
+click node_rule "https://github.com/authelia/authelia/blob/master/internal/authorization/access_control_rule.go"
+click node_authzhandler "https://github.com/authelia/authelia/blob/master/internal/handlers/handler_authz.go"
+click node_authzutil "https://github.com/authelia/authelia/blob/master/internal/handlers/handler_authz_util.go"
+click node_fwdobject "https://github.com/authelia/authelia/blob/master/internal/handlers/handler_authz_impl_forwardauth.go"
+click node_extobject "https://github.com/authelia/authelia/blob/master/internal/handlers/handler_authz_impl_extauthz.go"
+click node_firstfactor "https://github.com/authelia/authelia/blob/master/internal/handlers/handler_firstfactor_password.go"
+click node_webauthn "https://github.com/authelia/authelia/blob/master/internal/handlers/handler_sign_webauthn.go"
+click node_totp "https://github.com/authelia/authelia/blob/master/internal/handlers/handler_sign_totp.go"
+click node_duo "https://github.com/authelia/authelia/blob/master/internal/duo/duo.go"
+click node_resetpassword "https://github.com/authelia/authelia/blob/master/internal/handlers/handler_reset_password.go"
+click node_userprovider "https://github.com/authelia/authelia/blob/master/internal/authentication/file_user_provider.go"
+click node_codec "https://github.com/authelia/authelia/blob/master/internal/session/codec.go"
+click node_cookies "https://github.com/authelia/authelia/blob/master/internal/session/strategy_cookies.go"
+click node_sessionprovider "https://github.com/authelia/authelia/blob/master/internal/session/provider.go"
+click node_storageprovider "https://github.com/authelia/authelia/blob/master/internal/storage/sql_provider.go"
+click node_sessionsql "https://github.com/authelia/authelia/blob/master/internal/storage/sql_provider_session.go"
+click node_encryption "https://github.com/authelia/authelia/blob/master/internal/storage/sql_provider_encryption.go"
+click node_aad "https://github.com/authelia/authelia/blob/master/internal/storage/encryption_aad.go"
+click node_crypto "https://github.com/authelia/authelia/blob/master/internal/utils/crypto.go"
+click node_regulator "https://github.com/authelia/authelia/blob/master/internal/regulation/regulator.go"
+click node_notifier "https://github.com/authelia/authelia/blob/master/internal/notification/smtp_notifier.go"
+click node_templates "https://github.com/authelia/authelia/blob/master/internal/templates/embed.go"
+click node_migrations "https://github.com/authelia/authelia/blob/master/internal/storage/migrations.go"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_main,node_rootcmd,node_providers,node_router,node_bridge,node_authzendpoint,node_regulator,node_notifier,node_templates,node_migrations toneBlue
+class node_configprovider,node_validator,node_schemareg toneAmber
+class node_authorizer,node_rule,node_authzhandler,node_authzutil,node_fwdobject,node_extobject toneMint
+class node_firstfactor,node_webauthn,node_totp,node_duo,node_resetpassword,node_userprovider toneRose
+class node_codec,node_cookies,node_sessionprovider toneIndigo
+class node_storageprovider,node_sessionsql,node_encryption,node_aad,node_crypto toneTeal
