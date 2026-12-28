@@ -1,0 +1,150 @@
+flowchart TD
+
+subgraph group_g_client["Clients &amp; protocol front ends"]
+  node_cli_opt["KanidmClientParser<br/>[kanidm.rs]"]
+  node_cli_main{{"cli::main<br/>[main.rs]"}}
+  node_cli_person["person commands<br/>[person.rs]"]
+  node_ldap_gw["create_ldap_server<br/>[ldaps.rs]"]
+end
+
+subgraph group_g_edge["Process &amp; transport"]
+  node_kanidmd{{"kanidmd<br/>[main.rs]"}}
+  node_daemon_opt["KanidmdParser<br/>[opt.rs]"]
+  node_https_router["https::setup<br/>[mod.rs]"]
+  node_https_v1["v1 route handlers<br/>[v1.rs]"]
+end
+
+subgraph group_g_actor["Request actors"]
+  node_read_actor["QueryServerReadV1<br/>[v1_read.rs]"]
+  node_write_actor["QueryServerWriteV1<br/>[v1_write.rs]"]
+  node_scim_actor["QueryServerWriteV1 &#40;SCIM&#41;<br/>[v1_scim.rs]"]
+  node_idm_server["IdmServer<br/>[server.rs]"]
+end
+
+subgraph group_g_engine["Entry, schema, filter &amp; access"]
+  node_qs["QueryServerTransaction<br/>[mod.rs]"]
+  node_filter["Filter::resolve<br/>[filter.rs]"]
+  node_access["AccessControls<br/>[mod.rs]"]
+  node_entry["Entry&lt;VALID, STATE&gt;<br/>[entry.rs]"]
+  node_schema["SchemaAttribute<br/>[schema.rs]"]
+  node_valueset["ValueSetT<br/>[mod.rs]"]
+  node_value["Value / PartialValue<br/>[value.rs]"]
+  node_constants["SYSTEM_INDEX_VERSION<br/>[mod.rs]"]
+  node_entryclass["EntryClass<br/>[entries.rs]"]
+end
+
+subgraph group_g_write["Write path &amp; plugins"]
+  node_modify_apply["modify_pre_apply<br/>[modify.rs]"]
+  node_plugin_chain["Plugins::run_pre_modify<br/>[mod.rs]"]
+  node_p_attrunique["AttrUnique<br/>[attrunique.rs]"]
+  node_p_memberof["MemberOf<br/>[memberof.rs]"]
+  node_p_refint["ReferentialIntegrity<br/>[refint.rs]"]
+end
+
+subgraph group_g_store["SQLite backend"]
+  node_sqlite[("IdlSqlite<br/>[idl_sqlite.rs]")]
+  node_idl_arc["IdlArcSqlite<br/>[idl_arc_sqlite.rs]"]
+  node_dbvalue["DbValueSetV2<br/>[dbvalue.rs]"]
+end
+
+subgraph group_g_repl["Replication"]
+  node_repl_cid["Cid<br/>[cid.rs]"]
+  node_repl_entry["EntryChangeState<br/>[entry.rs]"]
+  node_repl_ruv[("ReplicationUpdateVector<br/>[ruv.rs]")]
+  node_repl_consumer["consumer_apply_changes<br/>[consumer.rs]"]
+  node_repl_supplier["supplier<br/>[supplier.rs]"]
+end
+
+node_cli_opt -->|"clap parses into subcommands"| node_cli_main
+node_cli_main -->|"person subcommand"| node_cli_person
+node_cli_main -->|"kanidm_client over HTTPS"| node_https_router
+node_kanidmd -->|"KanidmdParser subcommands"| node_daemon_opt
+node_kanidmd -->|"tokio task per listener"| node_https_router
+node_kanidmd -->|"create_ldap_server"| node_ldap_gw
+node_https_router -->|"nests the v1 router"| node_https_v1
+node_https_v1 -->|"search and whoami"| node_read_actor
+node_https_v1 -->|"create, modify, delete"| node_write_actor
+node_https_v1 -->|"SCIM routes"| node_scim_actor
+node_ldap_gw -->|"do_op search"| node_read_actor
+node_ldap_gw -->|"do_op add and delete"| node_write_actor
+node_read_actor -->|"proxy_read"| node_idm_server
+node_write_actor -->|"proxy_write"| node_idm_server
+node_scim_actor -->|"same events"| node_idm_server
+node_idm_server -->|"qs_read and qs_write"| node_qs
+node_qs -->|"filter.resolve"| node_filter
+node_qs -->|"search_filter_entries"| node_access
+node_qs -->|"Arc&lt;EntrySealedCommitted&gt;"| node_entry
+node_qs -->|"get_idxmeta_ref"| node_schema
+node_entry -->|"validate, L1128"| node_schema
+node_entry -->|"Eattrs values"| node_valueset
+node_valueset -->|"Value per element"| node_value
+node_schema -->|"SyntaxType match"| node_value
+node_schema -->|"SchemaClass may and must"| node_entryclass
+node_schema -->|"index and limit defaults"| node_constants
+node_idm_server -->|"internal_modify"| node_modify_apply
+node_modify_apply -->|"Plugin::run_pre_modify"| node_plugin_chain
+node_modify_apply -->|"impersonate_search_valid"| node_qs
+node_modify_apply -->|"invalidate, validate, seal"| node_entry
+node_plugin_chain -->|"always last"| node_p_attrunique
+node_plugin_chain -->|"post_modify first"| node_p_refint
+node_plugin_chain -->|"post_modify last"| node_p_memberof
+node_qs -->|"be_txn.search&#40;lims, vfr&#41;"| node_sqlite
+node_sqlite -->|"index metadata"| node_idl_arc
+node_sqlite -->|"CBOR value blobs"| node_dbvalue
+node_entry -->|"EntryChangeState"| node_repl_entry
+node_repl_entry -->|"one Cid per attribute"| node_repl_cid
+node_repl_ruv -->|"BptreeMap keyed by Cid"| node_repl_cid
+node_repl_consumer -->|"RangeDiffStatus"| node_repl_ruv
+node_repl_supplier -->|"compare both RUVs"| node_repl_ruv
+node_repl_consumer -->|"incremental_prepare"| node_idl_arc
+node_repl_supplier -->|"changelog encoding"| node_dbvalue
+node_qs -->|"commit bumps change state"| node_repl_entry
+
+click node_cli_opt "https://github.com/kanidm/kanidm/blob/master/tools/cli/src/opt/kanidm.rs"
+click node_cli_main "https://github.com/kanidm/kanidm/blob/master/tools/cli/src/cli/main.rs"
+click node_cli_person "https://github.com/kanidm/kanidm/blob/master/tools/cli/src/cli/person.rs"
+click node_ldap_gw "https://github.com/kanidm/kanidm/blob/master/server/core/src/ldaps.rs"
+click node_kanidmd "https://github.com/kanidm/kanidm/blob/master/server/daemon/src/main.rs"
+click node_daemon_opt "https://github.com/kanidm/kanidm/blob/master/server/daemon/src/opt.rs"
+click node_https_router "https://github.com/kanidm/kanidm/blob/master/server/core/src/https/mod.rs"
+click node_https_v1 "https://github.com/kanidm/kanidm/blob/master/server/core/src/https/v1.rs"
+click node_read_actor "https://github.com/kanidm/kanidm/blob/master/server/core/src/actors/v1_read.rs"
+click node_write_actor "https://github.com/kanidm/kanidm/blob/master/server/core/src/actors/v1_write.rs"
+click node_scim_actor "https://github.com/kanidm/kanidm/blob/master/server/core/src/actors/v1_scim.rs"
+click node_idm_server "https://github.com/kanidm/kanidm/blob/master/server/lib/src/idm/server.rs"
+click node_qs "https://github.com/kanidm/kanidm/blob/master/server/lib/src/server/mod.rs"
+click node_filter "https://github.com/kanidm/kanidm/blob/master/server/lib/src/filter.rs"
+click node_access "https://github.com/kanidm/kanidm/blob/master/server/lib/src/server/access/mod.rs"
+click node_entry "https://github.com/kanidm/kanidm/blob/master/server/lib/src/entry.rs"
+click node_schema "https://github.com/kanidm/kanidm/blob/master/server/lib/src/schema.rs"
+click node_valueset "https://github.com/kanidm/kanidm/blob/master/server/lib/src/valueset/mod.rs"
+click node_value "https://github.com/kanidm/kanidm/blob/master/server/lib/src/value.rs"
+click node_constants "https://github.com/kanidm/kanidm/blob/master/server/lib/src/constants/mod.rs"
+click node_entryclass "https://github.com/kanidm/kanidm/blob/master/server/lib/src/constants/entries.rs"
+click node_modify_apply "https://github.com/kanidm/kanidm/blob/master/server/lib/src/server/modify.rs"
+click node_plugin_chain "https://github.com/kanidm/kanidm/blob/master/server/lib/src/plugins/mod.rs"
+click node_p_attrunique "https://github.com/kanidm/kanidm/blob/master/server/lib/src/plugins/attrunique.rs"
+click node_p_memberof "https://github.com/kanidm/kanidm/blob/master/server/lib/src/plugins/memberof.rs"
+click node_p_refint "https://github.com/kanidm/kanidm/blob/master/server/lib/src/plugins/refint.rs"
+click node_sqlite "https://github.com/kanidm/kanidm/blob/master/server/lib/src/be/idl_sqlite.rs"
+click node_idl_arc "https://github.com/kanidm/kanidm/blob/master/server/lib/src/be/idl_arc_sqlite.rs"
+click node_dbvalue "https://github.com/kanidm/kanidm/blob/master/server/lib/src/be/dbvalue.rs"
+click node_repl_cid "https://github.com/kanidm/kanidm/blob/master/server/lib/src/repl/cid.rs"
+click node_repl_entry "https://github.com/kanidm/kanidm/blob/master/server/lib/src/repl/entry.rs"
+click node_repl_ruv "https://github.com/kanidm/kanidm/blob/master/server/lib/src/repl/ruv.rs"
+click node_repl_consumer "https://github.com/kanidm/kanidm/blob/master/server/lib/src/repl/consumer.rs"
+click node_repl_supplier "https://github.com/kanidm/kanidm/blob/master/server/lib/src/repl/supplier.rs"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cli_opt,node_cli_main,node_cli_person,node_ldap_gw,node_repl_cid,node_repl_entry,node_repl_ruv,node_repl_consumer,node_repl_supplier toneBlue
+class node_kanidmd,node_daemon_opt,node_https_router,node_https_v1 toneAmber
+class node_read_actor,node_write_actor,node_scim_actor,node_idm_server toneMint
+class node_qs,node_filter,node_access,node_entry,node_schema,node_valueset,node_value,node_constants,node_entryclass toneRose
+class node_modify_apply,node_plugin_chain,node_p_attrunique,node_p_memberof,node_p_refint toneIndigo
+class node_sqlite,node_idl_arc,node_dbvalue toneTeal

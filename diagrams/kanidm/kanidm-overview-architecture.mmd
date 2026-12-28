@@ -1,0 +1,68 @@
+flowchart TD
+
+subgraph group_g_client["Clients &amp; protocol front ends"]
+  node_cli{{"kanidm CLI<br/>[main.rs]"}}
+  node_ldap_gw["create_ldap_server<br/>[ldaps.rs]"]
+end
+
+subgraph group_g_edge["Process &amp; transport"]
+  node_kanidmd{{"kanidmd<br/>[main.rs]"}}
+  node_https_api["https::setup<br/>[mod.rs]"]
+end
+
+subgraph group_g_actor["Request actors"]
+  node_read_actor["QueryServerReadV1::handle_search<br/>[v1_read.rs]"]
+  node_write_actor["QueryServerWriteV1::handle_create<br/>[v1_write.rs]"]
+end
+
+subgraph group_g_engine["Entry &amp; schema engine"]
+  node_qs["QueryServerTransaction<br/>[mod.rs]"]
+  node_entry["Entry&lt;VALID, STATE&gt;<br/>[entry.rs]"]
+  node_schema["SchemaAttribute<br/>[schema.rs]"]
+end
+
+subgraph group_g_store["SQLite value store &amp; replication"]
+  node_sqlite[("IdlSqlite<br/>[idl_sqlite.rs]")]
+  node_ruv[("ReplicationUpdateVector<br/>[ruv.rs]")]
+end
+
+node_cli -->|"reqwest JSON calls"| node_https_api
+node_ldap_gw -->|"do_op on a SearchRequest"| node_read_actor
+node_ldap_gw -->|"add, modify and delete"| node_write_actor
+node_kanidmd -->|"spawns the HTTPS listener"| node_https_api
+node_kanidmd -->|"spawns the LDAP listener"| node_ldap_gw
+node_https_api -->|"GET /v1/*"| node_read_actor
+node_https_api -->|"POST, PUT, DELETE /v1/*"| node_write_actor
+node_read_actor -->|"search_ext"| node_qs
+node_write_actor -->|"internal_create and internal_modify"| node_qs
+node_qs -->|"EntryInvalid to EntryValid"| node_entry
+node_entry -->|"validate against schema"| node_schema
+node_qs -->|"resolve idxmeta"| node_schema
+node_qs -->|"be_txn.search&#40;lims, vfr&#41;"| node_sqlite
+node_entry -->|"EntryChangeState per attribute"| node_ruv
+node_sqlite -->|"commit advances the RUV"| node_ruv
+
+click node_cli "https://github.com/kanidm/kanidm/blob/master/tools/cli/src/cli/main.rs"
+click node_ldap_gw "https://github.com/kanidm/kanidm/blob/master/server/core/src/ldaps.rs"
+click node_kanidmd "https://github.com/kanidm/kanidm/blob/master/server/daemon/src/main.rs"
+click node_https_api "https://github.com/kanidm/kanidm/blob/master/server/core/src/https/mod.rs"
+click node_read_actor "https://github.com/kanidm/kanidm/blob/master/server/core/src/actors/v1_read.rs"
+click node_write_actor "https://github.com/kanidm/kanidm/blob/master/server/core/src/actors/v1_write.rs"
+click node_qs "https://github.com/kanidm/kanidm/blob/master/server/lib/src/server/mod.rs"
+click node_entry "https://github.com/kanidm/kanidm/blob/master/server/lib/src/entry.rs"
+click node_schema "https://github.com/kanidm/kanidm/blob/master/server/lib/src/schema.rs"
+click node_sqlite "https://github.com/kanidm/kanidm/blob/master/server/lib/src/be/idl_sqlite.rs"
+click node_ruv "https://github.com/kanidm/kanidm/blob/master/server/lib/src/repl/ruv.rs"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cli,node_ldap_gw toneBlue
+class node_kanidmd,node_https_api toneAmber
+class node_read_actor,node_write_actor toneMint
+class node_qs,node_entry,node_schema toneRose
+class node_sqlite,node_ruv toneIndigo
