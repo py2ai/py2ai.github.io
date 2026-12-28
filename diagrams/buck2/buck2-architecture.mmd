@@ -1,0 +1,126 @@
+flowchart TD
+
+subgraph group_g_client["Client process"]
+end
+
+subgraph group_g_daemon["Daemon process and its listeners"]
+  node_daemon_command["DaemonCommand<br/>[daemon.rs]"]
+  node_daemon_listener["init_listener<br/>[daemon.rs]"]
+  node_daemon_identity["pid + buckd.info<br/>[daemon.rs]"]
+  node_daemon_runtime["buck2-rt / buck2-tn<br/>[daemon.rs]"]
+  node_daemon_qos["daemon_lower_priority"]
+  node_no_buckd["--no-buckd<br/>[no_buckd.rs]"]
+end
+
+subgraph group_g_dice["DICE incremental computation"]
+  node_dice_state["StateProcessor<br/>[processor.rs]"]
+  node_dice_core["CoreState<br/>[state.rs]"]
+  node_value_graph["value graph<br/>[graph.rs]"]
+  node_sp_deps["SeriesParallelDeps<br/>[graph.rs]"]
+  node_dice_key["Key trait<br/>[key.rs]"]
+  node_dice_computations["DiceComputations<br/>[computations.rs]"]
+end
+
+subgraph group_g_action["Rules and actions"]
+  node_action_trait["Action trait"]
+  node_run_action["RunAction<br/>[run.rs]"]
+  node_run_key["RunActionKey<br/>[run.rs]"]
+  node_run_ctx["run context<br/>[run.rs]"]
+  node_action_starlark["Starlark action globals<br/>[starlark_defs.rs]"]
+  node_write_action["WriteAction<br/>[write.rs]"]
+end
+
+subgraph group_g_exec["Command execution and scheduling"]
+  node_exec_manager["CommandExecutionManager<br/>[manager.rs]"]
+  node_command_executor["CommandExecutor"]
+  node_prepared["PreparedCommand<br/>[prepared.rs]"]
+  node_exec_result["CommandExecutionResult<br/>[result.rs]"]
+  node_local_exec["LocalExecutor"]
+  node_forkserver["ForkserverClient"]
+  node_stacked_exec["StackedExecutor"]
+end
+
+subgraph group_g_remote["Remote execution and artifacts"]
+  node_re_client["RemoteExecutionClient<br/>[client.rs]"]
+  node_re_manager["ReConnectionManager<br/>[manager.rs]"]
+  node_re_ttl["TTL clamp<br/>[ttl.rs]"]
+  node_action_digest["ActionDigest<br/>[action_digest.rs]"]
+  node_materializer["Materializer<br/>[materializer.rs]"]
+end
+
+node_daemon_command -->|"init_listener"| node_daemon_listener
+node_daemon_command -->|"in-process"| node_no_buckd
+node_daemon_listener -->|"pid, endpoint, token"| node_daemon_identity
+node_daemon_listener -->|"serve"| node_daemon_runtime
+node_daemon_command -->|"lower priority first"| node_daemon_qos
+node_daemon_runtime -->|"send StateRequest"| node_dice_state
+node_dice_state -->|"mutate"| node_dice_core
+node_dice_core -->|"values for revisions"| node_value_graph
+node_dice_state -->|"record deps"| node_sp_deps
+node_dice_computations -->|"CtxAtVersion"| node_dice_state
+node_dice_computations -->|"compute keys"| node_dice_key
+node_dice_key -->|"SeriesParallelDeps"| node_sp_deps
+node_dice_key -->|"BuildKey wraps ActionKey"| node_action_trait
+node_action_trait -->|"implementation"| node_run_action
+node_action_trait -->|"implementation"| node_write_action
+node_run_action -->|"identity"| node_run_key
+node_run_action -->|"execution context"| node_run_ctx
+node_run_action -->|"registered globals"| node_action_starlark
+node_run_action -->|"prepared command"| node_exec_manager
+node_exec_manager -->|"exec_cmd"| node_command_executor
+node_command_executor -->|"services"| node_prepared
+node_prepared -->|"returns"| node_exec_result
+node_prepared -->|"local claim"| node_local_exec
+node_prepared -->|"optional executors"| node_stacked_exec
+node_stacked_exec -->|"fork path"| node_forkserver
+node_local_exec -->|"ForkserverAccess::Client"| node_forkserver
+node_prepared -->|"remote platform"| node_re_client
+node_re_manager -->|"owns"| node_re_client
+node_re_client -->|"action cache get"| node_action_digest
+node_re_client -->|"expiry"| node_re_ttl
+node_re_client -->|"download outputs"| node_materializer
+node_local_exec -->|"local outputs"| node_materializer
+node_materializer -->|"outputs"| node_exec_result
+node_exec_result -->|"cached value"| node_dice_key
+node_action_digest -->|"command digest"| node_run_key
+node_sp_deps -->|"check_depths"| node_dice_state
+
+click node_daemon_command "https://github.com/facebook/buck2/blob/main/app/buck2_daemon/src/daemon.rs"
+click node_daemon_listener "https://github.com/facebook/buck2/blob/main/app/buck2_daemon/src/daemon.rs"
+click node_daemon_identity "https://github.com/facebook/buck2/blob/main/app/buck2_daemon/src/daemon.rs"
+click node_daemon_runtime "https://github.com/facebook/buck2/blob/main/app/buck2_daemon/src/daemon.rs"
+click node_daemon_qos "https://github.com/facebook/buck2/blob/main/app/buck2_daemon/src/daemon_lower_priority.rs"
+click node_no_buckd "https://github.com/facebook/buck2/blob/main/app/buck2_daemon/src/no_buckd.rs"
+click node_dice_state "https://github.com/facebook/buck2/blob/main/dice/dice/src/core/processor.rs"
+click node_dice_core "https://github.com/facebook/buck2/blob/main/dice/dice_core/src/state.rs"
+click node_value_graph "https://github.com/facebook/buck2/blob/main/dice/dice/src/core/graph.rs"
+click node_sp_deps "https://github.com/facebook/buck2/blob/main/dice/dice/src/deps/graph.rs"
+click node_dice_key "https://github.com/facebook/buck2/blob/main/dice/dice/src/api/key.rs"
+click node_dice_computations "https://github.com/facebook/buck2/blob/main/dice/dice/src/api/computations.rs"
+click node_run_action "https://github.com/facebook/buck2/blob/main/app/buck2_action_impl/src/actions/impls/run.rs"
+click node_run_key "https://github.com/facebook/buck2/blob/main/app/buck2_action_impl/src/actions/impls/run.rs"
+click node_run_ctx "https://github.com/facebook/buck2/blob/main/app/buck2_action_impl/src/context/run.rs"
+click node_action_starlark "https://github.com/facebook/buck2/blob/main/app/buck2_action_impl/src/starlark_defs.rs"
+click node_write_action "https://github.com/facebook/buck2/blob/main/app/buck2_action_impl/src/actions/impls/write.rs"
+click node_exec_manager "https://github.com/facebook/buck2/blob/main/app/buck2_execute/src/execute/manager.rs"
+click node_command_executor "https://github.com/facebook/buck2/blob/main/app/buck2_execute/src/execute/command_executor.rs"
+click node_prepared "https://github.com/facebook/buck2/blob/main/app/buck2_execute/src/execute/prepared.rs"
+click node_exec_result "https://github.com/facebook/buck2/blob/main/app/buck2_execute/src/execute/result.rs"
+click node_re_client "https://github.com/facebook/buck2/blob/main/app/buck2_execute/src/re/client.rs"
+click node_re_manager "https://github.com/facebook/buck2/blob/main/app/buck2_execute/src/re/manager.rs"
+click node_re_ttl "https://github.com/facebook/buck2/blob/main/app/buck2_execute/src/re/ttl.rs"
+click node_action_digest "https://github.com/facebook/buck2/blob/main/app/buck2_execute/src/execute/action_digest.rs"
+click node_materializer "https://github.com/facebook/buck2/blob/main/app/buck2_execute/src/materialize/materializer.rs"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_daemon_command,node_daemon_listener,node_daemon_identity,node_daemon_runtime,node_daemon_qos,node_no_buckd toneAmber
+class node_dice_state,node_dice_core,node_value_graph,node_sp_deps,node_dice_key,node_dice_computations toneMint
+class node_action_trait,node_run_action,node_run_key,node_run_ctx,node_action_starlark,node_write_action toneRose
+class node_exec_manager,node_command_executor,node_prepared,node_exec_result,node_local_exec,node_forkserver,node_stacked_exec toneIndigo
+class node_re_client,node_re_manager,node_re_ttl,node_action_digest,node_materializer toneTeal

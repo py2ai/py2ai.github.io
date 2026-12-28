@@ -1,0 +1,224 @@
+{
+  "owner": "facebook",
+  "repo": "buck2",
+  "branch": "main",
+  "groups": [
+    {
+      "id": "g_client",
+      "name": "Client process",
+      "label": "Client process"
+    },
+    {
+      "id": "g_daemon",
+      "name": "Daemon process",
+      "label": "Daemon process and its listeners"
+    },
+    {
+      "id": "g_dice",
+      "name": "DICE engine",
+      "label": "DICE incremental computation"
+    },
+    {
+      "id": "g_action",
+      "name": "Action layer",
+      "label": "Rules and actions"
+    },
+    {
+      "id": "g_exec",
+      "name": "Execution",
+      "label": "Command execution and scheduling"
+    },
+    {
+      "id": "g_remote",
+      "name": "Remote execution",
+      "label": "Remote execution and artifacts"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "cli_process",
+      "label": "buck2 CLI",
+      "file": null,
+      "path": null,
+      "group": "g_client",
+      "groupId": "g_client",
+      "desc": "argv parsing and daemon discovery live in app/buck2_client; the client owns no build state at all."
+    },
+    {
+      "id": "daemon_command",
+      "label": "DaemonCommand",
+      "file": "daemon.rs",
+      "path": "app/buck2_daemon/src/daemon.rs",
+      "group": "g_daemon",
+      "groupId": "g_daemon",
+      "desc": "clap parser for `buck2 daemon`; the client passes early configs and a daemon id, the daemon decides nothing about them."
+    },
+    {
+      "id": "daemon_listener",
+      "label": "TCP listener",
+      "file": "daemon.rs",
+      "path": "app/buck2_daemon/src/daemon.rs",
+      "group": "g_daemon",
+      "groupId": "g_daemon",
+      "desc": "init_listener binds a TCP endpoint, gen_auth_token mints a token, write_process_info persists both in buckd.info."
+    },
+    {
+      "id": "daemon_runtime",
+      "label": "tokio runtime",
+      "file": "daemon.rs",
+      "path": "app/buck2_daemon/src/daemon.rs",
+      "group": "g_daemon",
+      "groupId": "g_daemon",
+      "desc": "buck2-rt for build work, a separate two-threaded buck2-tn for tonic I/O, plus a buck2-dice thread of DICE's own."
+    },
+    {
+      "id": "dice_state",
+      "label": "StateProcessor",
+      "file": "processor.rs",
+      "path": "dice/dice/src/core/processor.rs",
+      "group": "g_dice",
+      "groupId": "g_dice",
+      "desc": "single thread that owns all DICE state and drains up to 64 StateRequest messages per batch."
+    },
+    {
+      "id": "dice_core",
+      "label": "CoreState",
+      "file": "state.rs",
+      "path": "dice/dice_core/src/state.rs",
+      "group": "g_dice",
+      "groupId": "g_dice",
+      "desc": "versioned graph of branches, revisions and certificates; only the DICE thread ever mutates it."
+    },
+    {
+      "id": "dice_key",
+      "label": "Key trait",
+      "file": "key.rs",
+      "path": "dice/dice/src/api/key.rs",
+      "group": "g_dice",
+      "groupId": "g_dice",
+      "desc": "compute, equality_behavior, validity and value_serialize: the whole contract a cached node has to satisfy."
+    },
+    {
+      "id": "sp_deps",
+      "label": "SeriesParallelDeps",
+      "file": "graph.rs",
+      "path": "dice/dice/src/deps/graph.rs",
+      "group": "g_dice",
+      "groupId": "g_dice",
+      "desc": "dependency lists encoded as a series-parallel graph so checks stay ordered but still parallel."
+    },
+    {
+      "id": "run_action",
+      "label": "RunAction",
+      "file": "run.rs",
+      "path": "app/buck2_action_impl/src/actions/impls/run.rs",
+      "group": "g_action",
+      "groupId": "g_action",
+      "desc": "the action that actually spawns a command: expands inputs, dep files and outputs into a prepared command."
+    },
+    {
+      "id": "exec_manager",
+      "label": "CommandExecutionManager",
+      "file": "manager.rs",
+      "path": "app/buck2_execute/src/execute/manager.rs",
+      "group": "g_exec",
+      "groupId": "g_exec",
+      "desc": "per-command state machine in charge of claiming, cancelling, falling back and recording the result."
+    },
+    {
+      "id": "local_exec",
+      "label": "LocalExecutor",
+      "file": null,
+      "path": null,
+      "group": "g_exec",
+      "groupId": "g_exec",
+      "desc": "app/buck2_execute_impl/src/executors/local.rs: forks through the forkserver process, or spawns directly on Windows."
+    },
+    {
+      "id": "re_client",
+      "label": "RemoteExecutionClient",
+      "file": "client.rs",
+      "path": "app/buck2_execute/src/re/client.rs",
+      "group": "g_remote",
+      "groupId": "g_remote",
+      "desc": "tonic client for the remote execution protocol: action cache, bytestream uploads, Execute and TTL refresh."
+    }
+  ],
+  "edges": [
+    {
+      "from": "cli_process",
+      "to": "daemon_command",
+      "label": "spawn or connect"
+    },
+    {
+      "from": "daemon_command",
+      "to": "daemon_listener",
+      "label": "init_listener"
+    },
+    {
+      "from": "daemon_listener",
+      "to": "daemon_runtime",
+      "label": "serve on buck2-rt"
+    },
+    {
+      "from": "daemon_runtime",
+      "to": "dice_state",
+      "label": "compute requests"
+    },
+    {
+      "from": "dice_state",
+      "to": "dice_core",
+      "label": "owns the state"
+    },
+    {
+      "from": "dice_core",
+      "to": "dice_key",
+      "label": "lookup / revalidate"
+    },
+    {
+      "from": "dice_key",
+      "to": "sp_deps",
+      "label": "records deps"
+    },
+    {
+      "from": "dice_key",
+      "to": "run_action",
+      "label": "BuildKey compute"
+    },
+    {
+      "from": "run_action",
+      "to": "exec_manager",
+      "label": "prepared command"
+    },
+    {
+      "from": "exec_manager",
+      "to": "local_exec",
+      "label": "claim"
+    },
+    {
+      "from": "exec_manager",
+      "to": "re_client",
+      "label": "RE platform"
+    },
+    {
+      "from": "re_client",
+      "to": "dice_key",
+      "label": "action result"
+    },
+    {
+      "from": "local_exec",
+      "to": "run_action",
+      "label": "outputs, dep files"
+    },
+    {
+      "from": "sp_deps",
+      "to": "dice_state",
+      "label": "check_depths"
+    },
+    {
+      "from": "dice_state",
+      "to": "cli_process",
+      "label": "event stream"
+    }
+  ]
+}
