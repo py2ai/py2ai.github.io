@@ -1,0 +1,146 @@
+flowchart TD
+
+subgraph group_g_boot["Boot and wiring"]
+  node_boot_main{{"main.main<br/>[main.go]"}}
+  node_boot_run["ServerContext.Run<br/>[run.go]"]
+  node_boot_cfg["serverconfig defaults<br/>[config.go]"]
+end
+
+subgraph group_g_rpc["RPC surface and commands"]
+  node_rpc_server["server.Server<br/>[server.go]"]
+  node_rpc_check["Server.Check<br/>[check.go]"]
+  node_rpc_checkcmd["CheckQuery.Execute<br/>[check_command.go]"]
+  node_rpc_listobjects["ListObjectsQuery.Execute<br/>[list_objects.go]"]
+  node_rpc_revexpand["ReverseExpandQuery<br/>[reverse_expand.go]"]
+end
+
+subgraph group_g_res["Resolver chain"]
+  node_res_iface["graph.CheckResolver<br/>[interface.go]"]
+  node_res_local["LocalChecker<br/>[check.go]"]
+  node_res_builder["CheckResolverOrderedBuilder<br/>[builder.go]"]
+  node_res_cached["CachedCheckResolver<br/>[cached_resolver.go]"]
+  node_res_req["ResolveCheckRequest"]
+  node_res_provider["objectProvider"]
+end
+
+subgraph group_g_check["Strategy selection"]
+  node_chk_resolver["check.Resolver<br/>[check.go]"]
+  node_chk_strategies["DefaultStrategyName<br/>[strategies.go]"]
+  node_chk_mgraph["AuthorizationModelGraphResolver<br/>[resolver.go]"]
+  node_chk_planner["planner.Planner<br/>[planner.go]"]
+  node_chk_thompson["ThompsonStats<br/>[thompson.go]"]
+end
+
+subgraph group_g_model["Model and conditions"]
+  node_mod_typesys["TypeSystem<br/>[typesystem.go]"]
+  node_mod_weighted["WeightedAuthorizationModelGraph<br/>[weighted_graph.go]"]
+  node_mod_cond["EvaluableCondition<br/>[condition.go]"]
+  node_mod_tuple["tuple.Tuple<br/>[tuple.go]"]
+end
+
+subgraph group_g_data["Tuple storage"]
+  node_st_iface["RelationshipTupleReader<br/>[storage.go]"]
+  node_st_memory[("MemoryBackend<br/>[memory.go]")]
+  node_st_sqlcommon["SQLTupleIterator<br/>[sqlcommon.go]"]
+  node_st_mysql[("mysql.Datastore<br/>[mysql.go]")]
+  node_st_postgres[("postgres.Datastore<br/>[postgres.go]")]
+  node_st_bounded["BoundedTupleReader"]
+  node_st_cachedds["CachedDatastore"]
+  node_st_itercache["CachingIterator<br/>[iterator_cache.go]"]
+end
+
+subgraph group_g_cache["Caches and invalidation"]
+  node_cctl["InMemoryCacheController"]
+end
+
+node_boot_main -->|"run.NewRunCommand, L16"| node_boot_run
+node_boot_run -->|"config defaults"| node_boot_cfg
+node_boot_run -->|"MustNewServerWithOpts, L1091"| node_rpc_server
+node_boot_cfg -->|"ResolveNodeBreadthLimit, L346"| node_rpc_server
+node_rpc_server -->|"Check RPC"| node_rpc_check
+node_rpc_check -->|"NewCheckCommand, L178"| node_rpc_checkcmd
+node_rpc_check -->|"getCheckResolverBuilder, L166"| node_res_builder
+node_rpc_check -->|"resolveTypesystem, L172"| node_mod_typesys
+node_rpc_server -->|"v2 model graph resolver, L208"| node_chk_mgraph
+node_rpc_checkcmd -->|"NewResolveCheckRequest, L114"| node_res_req
+node_rpc_checkcmd -->|"request wrapper, L129"| node_st_bounded
+node_rpc_checkcmd -->|"DetermineInvalidationTime, L111"| node_cctl
+node_rpc_checkcmd -->|"ResolveCheck, L150"| node_res_local
+node_rpc_listobjects -->|"NewReverseExpandQuery, L378"| node_rpc_revexpand
+node_rpc_revexpand -->|"WithCheckResolver, L385"| node_res_local
+node_res_builder -->|"cache first, L76"| node_res_cached
+node_res_builder -->|"local last, L94"| node_res_local
+node_res_cached -->|"delegate on miss, L182"| node_res_local
+node_res_iface -->|"implements, L390"| node_res_local
+node_res_local -->|"Depth and VisitedPaths, L413-L426"| node_res_req
+node_res_local -->|"recursive userset, L691-L723"| node_res_provider
+node_res_local -->|"PathExists, L453"| node_mod_typesys
+node_res_local -->|"GetPlanSelector, L716"| node_chk_planner
+node_res_local -->|"ReadUsersetTuples, L513"| node_st_bounded
+node_chk_resolver -->|"CheckResolver contract"| node_res_iface
+node_chk_resolver -->|"GroupStrategies, L84"| node_chk_strategies
+node_chk_resolver -->|"walks the model graph"| node_chk_mgraph
+node_chk_strategies -->|"PlanConfig per key"| node_chk_planner
+node_chk_planner -->|"Sample and Update"| node_chk_thompson
+node_chk_resolver -->|"weighted edges"| node_mod_weighted
+node_mod_typesys -->|"attachGraphs, L265"| node_mod_weighted
+node_mod_typesys -->|"NewUncompiled, L322"| node_mod_cond
+node_mod_typesys -->|"ToUserParts, L752"| node_mod_tuple
+node_mod_typesys -->|"UsersetUseWeight2Resolver, L474"| node_chk_strategies
+node_st_bounded -->|"wraps the reader"| node_st_cachedds
+node_st_cachedds -->|"CachingIterator, L120"| node_st_itercache
+node_st_cachedds -->|"same five reads"| node_st_iface
+node_st_iface -->|"implements"| node_st_memory
+node_st_iface -->|"implements"| node_st_mysql
+node_st_iface -->|"implements"| node_st_postgres
+node_st_mysql -->|"NewSQLTupleIterator"| node_st_sqlcommon
+node_st_postgres -->|"NewSQLTupleIterator"| node_st_sqlcommon
+node_cctl -->|"LastCacheInvalidationTime, L157"| node_res_cached
+node_cctl -->|"invalidate by object relation, L369"| node_st_itercache
+
+click node_boot_main "https://github.com/openfga/openfga/blob/main/cmd/openfga/main.go"
+click node_boot_run "https://github.com/openfga/openfga/blob/main/cmd/run/run.go"
+click node_boot_cfg "https://github.com/openfga/openfga/blob/main/pkg/server/config/config.go"
+click node_rpc_server "https://github.com/openfga/openfga/blob/main/pkg/server/server.go"
+click node_rpc_check "https://github.com/openfga/openfga/blob/main/pkg/server/check.go"
+click node_rpc_checkcmd "https://github.com/openfga/openfga/blob/main/pkg/server/commands/check_command.go"
+click node_rpc_listobjects "https://github.com/openfga/openfga/blob/main/pkg/server/commands/list_objects.go"
+click node_rpc_revexpand "https://github.com/openfga/openfga/blob/main/pkg/server/commands/reverseexpand/reverse_expand.go"
+click node_res_iface "https://github.com/openfga/openfga/blob/main/internal/graph/interface.go"
+click node_res_local "https://github.com/openfga/openfga/blob/main/internal/graph/check.go"
+click node_res_builder "https://github.com/openfga/openfga/blob/main/internal/graph/builder.go"
+click node_res_cached "https://github.com/openfga/openfga/blob/main/internal/graph/cached_resolver.go"
+click node_res_req "https://github.com/openfga/openfga/blob/main/internal/graph/resolve_check_request.go"
+click node_res_provider "https://github.com/openfga/openfga/blob/main/internal/graph/object_providers.go"
+click node_chk_resolver "https://github.com/openfga/openfga/blob/main/internal/check/check.go"
+click node_chk_strategies "https://github.com/openfga/openfga/blob/main/internal/check/strategies.go"
+click node_chk_mgraph "https://github.com/openfga/openfga/blob/main/internal/modelgraph/resolver.go"
+click node_chk_planner "https://github.com/openfga/openfga/blob/main/internal/planner/planner.go"
+click node_chk_thompson "https://github.com/openfga/openfga/blob/main/internal/planner/thompson.go"
+click node_mod_typesys "https://github.com/openfga/openfga/blob/main/pkg/typesystem/typesystem.go"
+click node_mod_weighted "https://github.com/openfga/openfga/blob/main/pkg/typesystem/weighted_graph.go"
+click node_mod_cond "https://github.com/openfga/openfga/blob/main/internal/condition/condition.go"
+click node_mod_tuple "https://github.com/openfga/openfga/blob/main/pkg/tuple/tuple.go"
+click node_st_iface "https://github.com/openfga/openfga/blob/main/pkg/storage/storage.go"
+click node_st_memory "https://github.com/openfga/openfga/blob/main/pkg/storage/memory/memory.go"
+click node_st_sqlcommon "https://github.com/openfga/openfga/blob/main/pkg/storage/sqlcommon/sqlcommon.go"
+click node_st_mysql "https://github.com/openfga/openfga/blob/main/pkg/storage/mysql/mysql.go"
+click node_st_postgres "https://github.com/openfga/openfga/blob/main/pkg/storage/postgres/postgres.go"
+click node_st_bounded "https://github.com/openfga/openfga/blob/main/pkg/storage/storagewrappers/bounded_datastore.go"
+click node_st_cachedds "https://github.com/openfga/openfga/blob/main/pkg/storage/storagewrappers/cached_datastore.go"
+click node_st_itercache "https://github.com/openfga/openfga/blob/main/pkg/storage/storagewrappers/iterator_cache.go"
+click node_cctl "https://github.com/openfga/openfga/blob/main/internal/cachecontroller/cache_controller.go"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_boot_main,node_boot_run,node_boot_cfg,node_cctl toneBlue
+class node_rpc_server,node_rpc_check,node_rpc_checkcmd,node_rpc_listobjects,node_rpc_revexpand toneAmber
+class node_res_iface,node_res_local,node_res_builder,node_res_cached,node_res_req,node_res_provider toneMint
+class node_chk_resolver,node_chk_strategies,node_chk_mgraph,node_chk_planner,node_chk_thompson toneRose
+class node_mod_typesys,node_mod_weighted,node_mod_cond,node_mod_tuple toneIndigo
+class node_st_iface,node_st_memory,node_st_sqlcommon,node_st_mysql,node_st_postgres,node_st_bounded,node_st_cachedds,node_st_itercache toneTeal

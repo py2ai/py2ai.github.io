@@ -1,0 +1,76 @@
+flowchart TD
+
+subgraph group_g_entry["Process boot and config"]
+  node_main{{"main.main<br/>[main.go]"}}
+  node_run["ServerContext.Run<br/>[run.go]"]
+end
+
+subgraph group_g_api["gRPC service and commands"]
+  node_srv["server.Server<br/>[server.go]"]
+  node_checkapi["Server.Check<br/>[check.go]"]
+  node_checkcmd["CheckQuery.Execute<br/>[check_command.go]"]
+end
+
+subgraph group_g_res["Check resolver chain"]
+  node_chain["NewOrderedCheckResolvers<br/>[builder.go]"]
+  node_local["graph.LocalChecker<br/>[check.go]"]
+end
+
+subgraph group_g_model["Authorization model"]
+  node_typesys["typesystem.TypeSystem<br/>[typesystem.go]"]
+end
+
+subgraph group_g_data["Tuple storage"]
+  node_store[("storage.OpenFGADatastore<br/>[storage.go]")]
+  node_bounded["BoundedTupleReader"]
+end
+
+subgraph group_g_cache["Response and changelog caches"]
+  node_cached["graph.CachedCheckResolver<br/>[cached_resolver.go]"]
+  node_cachectl["InMemoryCacheController"]
+end
+
+node_main -->|"run.NewRunCommand, L16"| node_run
+node_run -->|"MustNewServerWithOpts, L1091"| node_srv
+node_run -->|"engine switch, L551-L574"| node_store
+node_srv -->|"Check handler"| node_checkapi
+node_checkapi -->|"getCheckResolverBuilder, L166"| node_chain
+node_checkapi -->|"resolveTypesystem, L172"| node_typesys
+node_checkapi -->|"NewCheckCommand, L178"| node_checkcmd
+node_checkcmd -->|"request wrapper, L129"| node_bounded
+node_checkcmd -->|"ResolveCheck, L150"| node_local
+node_chain -->|"head of the circle, L76-L83"| node_cached
+node_cached -->|"delegate on miss, L182"| node_local
+node_chain -->|"SetDelegate, L94"| node_local
+node_local -->|"PathExists gate, L453"| node_typesys
+node_local -->|"ReadUsersetTuples, L513"| node_bounded
+node_bounded -->|"wraps one reader"| node_store
+node_cachectl -->|"invalidation time, L157"| node_cached
+node_srv -->|"shared cache resources"| node_cachectl
+
+click node_main "https://github.com/openfga/openfga/blob/main/cmd/openfga/main.go"
+click node_run "https://github.com/openfga/openfga/blob/main/cmd/run/run.go"
+click node_srv "https://github.com/openfga/openfga/blob/main/pkg/server/server.go"
+click node_checkapi "https://github.com/openfga/openfga/blob/main/pkg/server/check.go"
+click node_checkcmd "https://github.com/openfga/openfga/blob/main/pkg/server/commands/check_command.go"
+click node_chain "https://github.com/openfga/openfga/blob/main/internal/graph/builder.go"
+click node_local "https://github.com/openfga/openfga/blob/main/internal/graph/check.go"
+click node_cached "https://github.com/openfga/openfga/blob/main/internal/graph/cached_resolver.go"
+click node_typesys "https://github.com/openfga/openfga/blob/main/pkg/typesystem/typesystem.go"
+click node_store "https://github.com/openfga/openfga/blob/main/pkg/storage/storage.go"
+click node_bounded "https://github.com/openfga/openfga/blob/main/pkg/storage/storagewrappers/bounded_datastore.go"
+click node_cachectl "https://github.com/openfga/openfga/blob/main/internal/cachecontroller/cache_controller.go"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_main,node_run toneBlue
+class node_srv,node_checkapi,node_checkcmd toneAmber
+class node_chain,node_local toneMint
+class node_typesys toneRose
+class node_store,node_bounded toneIndigo
+class node_cached,node_cachectl toneTeal
