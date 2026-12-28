@@ -1,0 +1,153 @@
+flowchart TD
+
+subgraph group_g_entry["Entry &amp; HTTP"]
+  node_core_main["core bootstrap<br/>[main.ts]"]
+  node_app_init["Koa app + tenant lookup<br/>[init.ts]"]
+  node_env_set["EnvSet<br/>[index.ts]"]
+end
+
+subgraph group_g_tenancy["Tenant runtime"]
+  node_tenant_pool["TenantPool LRU<br/>[index.ts]"]
+  node_tenant["Tenant instance<br/>[Tenant.ts]"]
+  node_tenant_queries["Queries class<br/>[Queries.ts]"]
+  node_tenant_libraries["Libraries class<br/>[Libraries.ts]"]
+  node_system_context["SystemContext<br/>[SystemContext.ts]"]
+end
+
+subgraph group_g_oidc["OIDC provider"]
+  node_oidc_provider["oidc-provider wiring<br/>[init.ts]"]
+  node_oidc_adapter["Postgres OIDC adapter<br/>[adapter.ts]"]
+  node_oidc_grants["custom grants<br/>[index.ts]"]
+  node_oidc_policy["interaction policy"]
+  node_oidc_cimd["CIMD client metadata<br/>[index.ts]"]
+  node_oidc_claims["extra token claims"]
+  node_oidc_scopes["issuable scopes"]
+  node_oidc_flow["device flow<br/>[device-flow.ts]"]
+end
+
+subgraph group_g_api["APIs"]
+  node_api_init["Router composition<br/>[init.ts]"]
+  node_experience_routes["experience API<br/>[index.ts]"]
+  node_account_routes["account API<br/>[index.ts]"]
+  node_interaction_routes["legacy interaction API<br/>[index.ts]"]
+  node_application_routes["application routes<br/>[application.ts]"]
+  node_well_known_routes["well-known documents<br/>[index.ts]"]
+end
+
+subgraph group_g_data["Queries &amp; storage"]
+  node_oidc_model_queries["model-instance queries"]
+  node_user_queries["user queries<br/>[user.ts]"]
+  node_insert_into["insert helpers<br/>[insert-into.ts]"]
+  node_redis_cache["Redis cache<br/>[index.ts]"]
+  node_postgres[("PostgreSQL jsonb")]
+end
+
+subgraph group_g_experience["Experience SPA"]
+  node_exp_app["experience shell<br/>[App.tsx]"]
+  node_exp_signin["sign-in page<br/>[index.tsx]"]
+  node_exp_stepup["step-up guard<br/>[index.tsx]"]
+end
+
+subgraph group_g_console["Console SPA"]
+  node_console_app["console shell<br/>[App.tsx]"]
+  node_console_routes["console routes<br/>[index.tsx]"]
+  node_console_connectors["connectors page<br/>[index.tsx]"]
+end
+
+subgraph group_g_connectors["Connector packages"]
+  node_connector_github["GitHub connector<br/>[index.ts]"]
+end
+
+node_core_main -->|"calls initApp&#40;&#41;"| node_app_init
+node_core_main -->|"reads config"| node_env_set
+node_core_main -->|"loads provider configs"| node_system_context
+node_core_main -->|"connects"| node_redis_cache
+node_app_init -->|"tenantPool.get&#40;&#41;"| node_tenant_pool
+node_app_init -->|"tenant.run&#40;ctx, next&#41;"| node_tenant
+node_tenant_pool -->|"Tenant.create&#40;&#41;"| node_tenant
+node_tenant_pool -->|"WellKnownCache"| node_redis_cache
+node_tenant -->|"new EnvSet&#40;dsn&#41;"| node_env_set
+node_tenant -->|"new Queries&#40;pool&#41;"| node_tenant_queries
+node_tenant -->|"new Libraries&#40;&#41;"| node_tenant_libraries
+node_tenant -->|"initOidc&#40;&#41;"| node_oidc_provider
+node_tenant -->|"initApis&#40;&#41;"| node_api_init
+node_tenant_queries -->|"exposes queries"| node_oidc_model_queries
+node_oidc_provider -->|"adapter option"| node_oidc_adapter
+node_oidc_provider -->|"registerGrants&#40;&#41;"| node_oidc_grants
+node_oidc_provider -->|"interactions.policy"| node_oidc_policy
+node_oidc_provider -->|"client metadata feature"| node_oidc_cimd
+node_oidc_provider -->|"extraTokenClaims"| node_oidc_claims
+node_oidc_provider -->|"consent scopes"| node_oidc_scopes
+node_oidc_provider -->|"deviceFlow feature"| node_oidc_flow
+node_oidc_provider -->|"findAccount"| node_user_queries
+node_oidc_adapter -->|"seven model methods"| node_oidc_model_queries
+node_oidc_model_queries -->|"upsert builder"| node_insert_into
+node_insert_into -->|"slonik SQL"| node_postgres
+node_user_queries -->|"slonik SQL"| node_postgres
+node_oidc_model_queries -->|"slonik SQL"| node_postgres
+node_api_init -->|"anonymous router"| node_experience_routes
+node_api_init -->|"user router"| node_account_routes
+node_api_init -->|"legacy router"| node_interaction_routes
+node_api_init -->|"management router"| node_application_routes
+node_api_init -->|"anonymous router"| node_well_known_routes
+node_experience_routes -->|"verification classes"| node_tenant_libraries
+node_application_routes -->|"application library"| node_tenant_libraries
+node_account_routes -->|"user lookups"| node_user_queries
+node_exp_app -->|"POST /api/experience"| node_experience_routes
+node_exp_signin -->|"lazy route"| node_exp_app
+node_exp_stepup -->|"guards route"| node_exp_app
+node_console_app -->|"creates router"| node_console_routes
+node_console_routes -->|"lazy page"| node_console_connectors
+node_console_connectors -->|"management API"| node_api_init
+node_console_app -.->|"admin tenant sign-in"| node_oidc_provider
+node_exp_app -.->|"authorization requests"| node_oidc_provider
+node_connector_github -->|"ConnectorFactory contract"| node_tenant_libraries
+node_system_context -.->|"shared pool configs"| node_tenant_pool
+
+click node_core_main "https://github.com/logto-io/logto/blob/master/packages/core/src/main.ts"
+click node_app_init "https://github.com/logto-io/logto/blob/master/packages/core/src/app/init.ts"
+click node_env_set "https://github.com/logto-io/logto/blob/master/packages/core/src/env-set/index.ts"
+click node_tenant_pool "https://github.com/logto-io/logto/blob/master/packages/core/src/tenants/index.ts"
+click node_tenant "https://github.com/logto-io/logto/blob/master/packages/core/src/tenants/Tenant.ts"
+click node_tenant_queries "https://github.com/logto-io/logto/blob/master/packages/core/src/tenants/Queries.ts"
+click node_tenant_libraries "https://github.com/logto-io/logto/blob/master/packages/core/src/tenants/Libraries.ts"
+click node_system_context "https://github.com/logto-io/logto/blob/master/packages/core/src/tenants/SystemContext.ts"
+click node_oidc_provider "https://github.com/logto-io/logto/blob/master/packages/core/src/oidc/init.ts"
+click node_oidc_adapter "https://github.com/logto-io/logto/blob/master/packages/core/src/oidc/adapter.ts"
+click node_oidc_grants "https://github.com/logto-io/logto/blob/master/packages/core/src/oidc/grants/index.ts"
+click node_oidc_policy "https://github.com/logto-io/logto/blob/master/packages/core/src/oidc/interaction-policy.ts"
+click node_oidc_cimd "https://github.com/logto-io/logto/blob/master/packages/core/src/oidc/cimd/index.ts"
+click node_oidc_claims "https://github.com/logto-io/logto/blob/master/packages/core/src/oidc/extra-token-claims.ts"
+click node_oidc_scopes "https://github.com/logto-io/logto/blob/master/packages/core/src/oidc/resolve-issuable-scopes.ts"
+click node_oidc_flow "https://github.com/logto-io/logto/blob/master/packages/core/src/oidc/device-flow.ts"
+click node_api_init "https://github.com/logto-io/logto/blob/master/packages/core/src/routes/init.ts"
+click node_experience_routes "https://github.com/logto-io/logto/blob/master/packages/core/src/routes/experience/index.ts"
+click node_account_routes "https://github.com/logto-io/logto/blob/master/packages/core/src/routes/account/index.ts"
+click node_interaction_routes "https://github.com/logto-io/logto/blob/master/packages/core/src/routes/interaction/index.ts"
+click node_application_routes "https://github.com/logto-io/logto/blob/master/packages/core/src/routes/applications/application.ts"
+click node_well_known_routes "https://github.com/logto-io/logto/blob/master/packages/core/src/routes/well-known/index.ts"
+click node_oidc_model_queries "https://github.com/logto-io/logto/blob/master/packages/core/src/queries/oidc-model-instance.ts"
+click node_user_queries "https://github.com/logto-io/logto/blob/master/packages/core/src/queries/user.ts"
+click node_insert_into "https://github.com/logto-io/logto/blob/master/packages/core/src/database/insert-into.ts"
+click node_redis_cache "https://github.com/logto-io/logto/blob/master/packages/core/src/caches/index.ts"
+click node_exp_app "https://github.com/logto-io/logto/blob/master/packages/experience/src/App.tsx"
+click node_exp_signin "https://github.com/logto-io/logto/blob/master/packages/experience/src/pages/SignIn/index.tsx"
+click node_exp_stepup "https://github.com/logto-io/logto/blob/master/packages/experience/src/containers/StepUpGuard/index.tsx"
+click node_console_app "https://github.com/logto-io/logto/blob/master/packages/console/src/App.tsx"
+click node_console_routes "https://github.com/logto-io/logto/blob/master/packages/console/src/containers/ConsoleRoutes/index.tsx"
+click node_console_connectors "https://github.com/logto-io/logto/blob/master/packages/console/src/pages/Connectors/index.tsx"
+click node_connector_github "https://github.com/logto-io/logto/blob/master/packages/connectors/connector-github/src/index.ts"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_core_main,node_app_init,node_env_set,node_console_app,node_console_routes,node_console_connectors toneBlue
+class node_tenant_pool,node_tenant,node_tenant_queries,node_tenant_libraries,node_system_context,node_connector_github toneAmber
+class node_oidc_provider,node_oidc_adapter,node_oidc_grants,node_oidc_policy,node_oidc_cimd,node_oidc_claims,node_oidc_scopes,node_oidc_flow toneMint
+class node_api_init,node_experience_routes,node_account_routes,node_interaction_routes,node_application_routes,node_well_known_routes toneRose
+class node_oidc_model_queries,node_user_queries,node_insert_into,node_redis_cache,node_postgres toneIndigo
+class node_exp_app,node_exp_signin,node_exp_stepup toneTeal
