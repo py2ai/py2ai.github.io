@@ -1,0 +1,145 @@
+flowchart TD
+
+subgraph group_g_engine["Rust engine"]
+  node_session["Session<br/>[session.rs]"]
+  node_scheduler["Scheduler<br/>[scheduler.rs]"]
+  node_execution_request["ExecutionRequest<br/>[scheduler.rs]"]
+  node_core["Core<br/>[context.rs]"]
+  node_ffi["PyO3 interface<br/>[interface.rs]"]
+  node_node_key["NodeKey<br/>[mod.rs]"]
+  node_root_node["Root<br/>[root.rs]"]
+  node_task_node["Task<br/>[task.rs]"]
+  node_snapshot_node["Snapshot<br/>[snapshot.rs]"]
+  node_scandir["Scandir<br/>[scandir.rs]"]
+  node_execute_process["ExecuteProcess<br/>[execute_process.rs]"]
+  node_intrinsics["Intrinsics<br/>[mod.rs]"]
+  node_dep_parse_intrinsic["parse_python_deps<br/>[dep_inference.rs]"]
+end
+
+subgraph group_g_graph["Memoizing graph crate"]
+  node_graph["Graph<br/>[lib.rs]"]
+  node_inner_graph["InnerGraph<br/>[lib.rs]"]
+  node_entry["Entry<br/>[entry.rs]"]
+  node_node_trait["Node trait<br/>[node.rs]"]
+  node_graph_context["Context<br/>[context.rs]"]
+end
+
+subgraph group_g_rules["Rule graph and rule registration"]
+  node_rule_graph["RuleGraph<br/>[lib.rs]"]
+  node_rules_py["rules.py<br/>[rules.py]"]
+end
+
+subgraph group_g_parse["BUILD parsing"]
+  node_parse_family["parse_address_family<br/>[build_files.py]"]
+  node_build_options["BuildFileOptions<br/>[build_files.py]"]
+  node_parser_cls["Parser<br/>[parser.py]"]
+  node_registrar["Registrar<br/>[parser.py]"]
+  node_address_family["AddressFamily<br/>[mapper.py]"]
+end
+
+subgraph group_g_backend["Python targets and inference"]
+  node_python_targets["PythonSourcesGeneratorTarget<br/>[target_types.py]"]
+  node_infer_rule["infer_python_dependencies_via_source<br/>[rules.py]"]
+  node_module_mapper["PythonModuleOwners<br/>[module_mapper.py]"]
+  node_parse_deps["parse_python_dependencies"]
+end
+
+subgraph group_g_op["Daemon, store, remote execution"]
+  node_store["Store<br/>[lib.rs]"]
+  node_sharded_lmdb["ShardedLmdb<br/>[lib.rs]"]
+  node_remote_cache["Remote cache runner<br/>[remote_cache.rs]"]
+  node_scheduler_service["SchedulerService"]
+end
+
+node_session -->|"graph context"| node_scheduler
+node_scheduler -->|"reads"| node_execution_request
+node_scheduler -->|"Arc&lt;Core&gt;"| node_core
+node_scheduler -->|"create / poll"| node_graph
+node_scheduler -->|"find_root_edges"| node_rule_graph
+node_ffi -->|"scheduler_create"| node_scheduler
+node_ffi -->|"session_new_run_id"| node_session
+node_core -->|"owns"| node_graph
+node_core -->|"owns"| node_store
+node_execution_request -->|"roots"| node_root_node
+node_root_node -->|"root edges"| node_rule_graph
+node_graph -->|"Mutex"| node_inner_graph
+node_inner_graph -->|"node weights"| node_entry
+node_entry -->|"state for"| node_node_trait
+node_node_trait -->|"implemented by"| node_node_key
+node_graph_context -->|"dep_record"| node_graph
+node_node_key -->|"Task"| node_task_node
+node_node_key -->|"Root"| node_root_node
+node_node_key -->|"Snapshot"| node_snapshot_node
+node_node_key -->|"Scandir"| node_scandir
+node_node_key -->|"ExecuteProcess"| node_execute_process
+node_task_node -->|"edges_for_inner"| node_rule_graph
+node_task_node -->|"native calls"| node_intrinsics
+node_task_node -->|"requests deps"| node_graph_context
+node_intrinsics -->|"registers"| node_dep_parse_intrinsic
+node_dep_parse_intrinsic -->|"reads file bytes"| node_store
+node_dep_parse_intrinsic -->|"local_cache"| node_core
+node_rules_py -->|"TaskRule"| node_rule_graph
+node_rule_graph -->|"entry"| node_task_node
+node_build_options -->|"patterns"| node_parse_family
+node_parse_family -->|"parse"| node_parser_cls
+node_parser_cls -->|"symbol table"| node_registrar
+node_registrar -->|"target alias"| node_python_targets
+node_parse_family -->|"create"| node_address_family
+node_python_targets -->|"generated targets"| node_infer_rule
+node_infer_rule -->|"imports"| node_parse_deps
+node_infer_rule -->|"owners"| node_module_mapper
+node_module_mapper -->|"first party map"| node_python_targets
+node_parse_deps -->|"native parse"| node_dep_parse_intrinsic
+node_store -->|"blobs"| node_sharded_lmdb
+node_store -->|"remote store"| node_remote_cache
+node_remote_cache -->|"wraps runner"| node_execute_process
+node_scheduler_service -->|"invalidate paths"| node_graph
+node_scheduler_service -->|"long poll 0.5s"| node_session
+
+click node_session "https://github.com/pantsbuild/pants/blob/main/src/rust/engine/src/session.rs"
+click node_scheduler "https://github.com/pantsbuild/pants/blob/main/src/rust/engine/src/scheduler.rs"
+click node_execution_request "https://github.com/pantsbuild/pants/blob/main/src/rust/engine/src/scheduler.rs"
+click node_core "https://github.com/pantsbuild/pants/blob/main/src/rust/engine/src/context.rs"
+click node_ffi "https://github.com/pantsbuild/pants/blob/main/src/rust/engine/src/externs/interface.rs"
+click node_node_key "https://github.com/pantsbuild/pants/blob/main/src/rust/engine/src/nodes/mod.rs"
+click node_root_node "https://github.com/pantsbuild/pants/blob/main/src/rust/engine/src/nodes/root.rs"
+click node_task_node "https://github.com/pantsbuild/pants/blob/main/src/rust/engine/src/nodes/task.rs"
+click node_snapshot_node "https://github.com/pantsbuild/pants/blob/main/src/rust/engine/src/nodes/snapshot.rs"
+click node_scandir "https://github.com/pantsbuild/pants/blob/main/src/rust/engine/src/nodes/scandir.rs"
+click node_execute_process "https://github.com/pantsbuild/pants/blob/main/src/rust/engine/src/nodes/execute_process.rs"
+click node_intrinsics "https://github.com/pantsbuild/pants/blob/main/src/rust/engine/src/intrinsics/mod.rs"
+click node_dep_parse_intrinsic "https://github.com/pantsbuild/pants/blob/main/src/rust/engine/src/intrinsics/dep_inference.rs"
+click node_graph "https://github.com/pantsbuild/pants/blob/main/src/rust/graph/src/lib.rs"
+click node_inner_graph "https://github.com/pantsbuild/pants/blob/main/src/rust/graph/src/lib.rs"
+click node_entry "https://github.com/pantsbuild/pants/blob/main/src/rust/graph/src/entry.rs"
+click node_node_trait "https://github.com/pantsbuild/pants/blob/main/src/rust/graph/src/node.rs"
+click node_graph_context "https://github.com/pantsbuild/pants/blob/main/src/rust/graph/src/context.rs"
+click node_rule_graph "https://github.com/pantsbuild/pants/blob/main/src/rust/rule_graph/src/lib.rs"
+click node_rules_py "https://github.com/pantsbuild/pants/blob/main/src/python/pants/engine/rules.py"
+click node_parse_family "https://github.com/pantsbuild/pants/blob/main/src/python/pants/engine/internals/build_files.py"
+click node_build_options "https://github.com/pantsbuild/pants/blob/main/src/python/pants/engine/internals/build_files.py"
+click node_parser_cls "https://github.com/pantsbuild/pants/blob/main/src/python/pants/engine/internals/parser.py"
+click node_registrar "https://github.com/pantsbuild/pants/blob/main/src/python/pants/engine/internals/parser.py"
+click node_address_family "https://github.com/pantsbuild/pants/blob/main/src/python/pants/engine/internals/mapper.py"
+click node_python_targets "https://github.com/pantsbuild/pants/blob/main/src/python/pants/backend/python/target_types.py"
+click node_infer_rule "https://github.com/pantsbuild/pants/blob/main/src/python/pants/backend/python/dependency_inference/rules.py"
+click node_module_mapper "https://github.com/pantsbuild/pants/blob/main/src/python/pants/backend/python/dependency_inference/module_mapper.py"
+click node_parse_deps "https://github.com/pantsbuild/pants/blob/main/src/python/pants/backend/python/dependency_inference/parse_python_dependencies.py"
+click node_store "https://github.com/pantsbuild/pants/blob/main/src/rust/fs/store/src/lib.rs"
+click node_sharded_lmdb "https://github.com/pantsbuild/pants/blob/main/src/rust/sharded_lmdb/src/lib.rs"
+click node_remote_cache "https://github.com/pantsbuild/pants/blob/main/src/rust/process_execution/remote/src/remote_cache.rs"
+click node_scheduler_service "https://github.com/pantsbuild/pants/blob/main/src/python/pants/pantsd/service/scheduler_service.py"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_session,node_scheduler,node_execution_request,node_core,node_ffi,node_node_key,node_root_node,node_task_node,node_snapshot_node,node_scandir,node_execute_process,node_intrinsics,node_dep_parse_intrinsic toneBlue
+class node_graph,node_inner_graph,node_entry,node_node_trait,node_graph_context toneAmber
+class node_rule_graph,node_rules_py toneMint
+class node_parse_family,node_build_options,node_parser_cls,node_registrar,node_address_family toneRose
+class node_python_targets,node_infer_rule,node_module_mapper,node_parse_deps toneIndigo
+class node_store,node_sharded_lmdb,node_remote_cache,node_scheduler_service toneTeal
