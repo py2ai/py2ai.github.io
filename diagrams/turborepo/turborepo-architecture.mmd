@@ -1,0 +1,148 @@
+flowchart TD
+
+subgraph group_cfg["Configuration surface"]
+  node_config_v2["Schema types<br/>[config-v2.ts]"]
+  node_pkg_graph[("PackageGraph<br/>[mod.rs]")]
+  node_task_definition["TaskDefinition<br/>[lib.rs]"]
+end
+
+subgraph group_tg["Graph construction"]
+  node_loader_trait["TurboJsonLoader<br/>[loader.rs]"]
+  node_engine_builder["EngineBuilder<br/>[builder.rs]"]
+  node_build_inner["build_inner<br/>[builder.rs]"]
+  node_definition_chain["Definition chain<br/>[definitions.rs]"]
+  node_task_graph[("TaskGraph<br/>[lib.rs]")]
+end
+
+subgraph group_sel["Filtering, affected and prune"]
+  node_scope_change["ScopeChangeDetector<br/>[change_detector.rs]"]
+  node_filter_resolver["FilterResolver<br/>[filter.rs]"]
+  node_match_tasks["match_tasks_against_changed_files<br/>[affected.rs]"]
+  node_glob_meta["GLOB_META<br/>[affected.rs]"]
+  node_prune_input["PruneInput<br/>[lib.rs]"]
+  node_prune_tasks["retain_task_dependencies<br/>[tasks.rs]"]
+  node_copy_plan["CopyPlan<br/>[copy.rs]"]
+end
+
+subgraph group_hash["File and task hashing"]
+  node_oid_hash["OidHash<br/>[oid_hash.rs]"]
+  node_file_hash["hash_file_as_git_blob<br/>[crlf.rs]"]
+  node_task_hasher["TaskHasher<br/>[lib.rs]"]
+  node_hash_plan["HashPlan<br/>[plan.rs]"]
+  node_global_hash["GLOBAL_CACHE_KEY<br/>[global_hash.rs]"]
+  node_capnp["TaskHashable<br/>[proto.capnp]"]
+end
+
+subgraph group_cache["Local store and archive"]
+  node_fs_cache[("FSCache<br/>[fs.rs]")]
+  node_cache_mux["CacheMultiplexer<br/>[multiplexer.rs]"]
+  node_store_trait["ArtifactStore<br/>[store.rs]"]
+  node_archive_create["MAX_ZSTD_WORKERS<br/>[create.rs]"]
+end
+
+subgraph group_remote["Remote cache protocol"]
+  node_http_cache["HTTPCache<br/>[http.rs]"]
+  node_sig_auth["ArtifactSignatureAuthenticator"]
+  node_outage_breaker["OutageBreaker<br/>[outage_breaker.rs]"]
+end
+
+subgraph group_run["Run orchestration"]
+  node_task_plan["TaskPlan<br/>[task_plan.rs]"]
+  node_selection["SelectionStrategy<br/>[plan.rs]"]
+  node_cache_handle["CacheHandle<br/>[session.rs]"]
+end
+
+subgraph group_daemon["Daemon"]
+  node_grpc_service{{"TurboGrpcService<br/>[server.rs]"}}
+  node_turbod_proto["Turbod<br/>[turbod.proto]"]
+  node_daemon_client["DaemonClient<br/>[client.rs]"]
+end
+
+node_config_v2 -->|"shape mirrored in Rust"| node_task_definition
+node_pkg_graph -->|"workspaces"| node_engine_builder
+node_loader_trait -->|"turbo.json per package"| node_definition_chain
+node_engine_builder -->|"build"| node_build_inner
+node_definition_chain -->|"resolved TaskDefinition"| node_build_inner
+node_build_inner -->|"nodes + edges"| node_task_graph
+node_scope_change -->|"changed packages"| node_filter_resolver
+node_filter_resolver -->|"workspace subset"| node_engine_builder
+node_task_graph -->|"every task"| node_match_tasks
+node_match_tasks -->|"glob compile test"| node_glob_meta
+node_match_tasks -->|"affected task set"| node_selection
+node_prune_input -->|"scopes"| node_prune_tasks
+node_prune_tasks -->|"engine per pass"| node_engine_builder
+node_prune_tasks -->|"retained packages"| node_copy_plan
+node_scope_change -->|"range"| node_prune_input
+node_file_hash -->|"returns"| node_oid_hash
+node_file_hash -->|"per-file hashes"| node_task_hasher
+node_global_hash -->|"global seed"| node_task_hasher
+node_task_hasher -->|"serialise"| node_capnp
+node_task_hasher -->|"one task"| node_hash_plan
+node_task_graph -->|"toposort"| node_hash_plan
+node_hash_plan -->|"hash map"| node_task_plan
+node_task_hasher -->|"cache key"| node_cache_mux
+node_store_trait -->|"implemented by"| node_fs_cache
+node_store_trait -->|"implemented by"| node_http_cache
+node_cache_mux -->|"local tier"| node_fs_cache
+node_cache_mux -->|"remote tier"| node_http_cache
+node_archive_create -->|"writes archive"| node_fs_cache
+node_archive_create -->|"same bytes uploaded"| node_http_cache
+node_sig_auth -->|"x-artifact-tag"| node_http_cache
+node_outage_breaker -->|"trip on failure"| node_http_cache
+node_cache_mux -->|"opened by"| node_cache_handle
+node_cache_handle -->|"stored on"| node_task_plan
+node_selection -->|"narrows"| node_task_plan
+node_task_plan -->|"package discovery"| node_grpc_service
+node_turbod_proto -->|"generated stubs"| node_grpc_service
+node_daemon_client -->|"calls"| node_turbod_proto
+node_daemon_client -->|"connect or spawn"| node_grpc_service
+node_pkg_graph -->|"discovery result"| node_grpc_service
+
+click node_config_v2 "https://github.com/vercel/turborepo/blob/main/packages/turbo-types/src/types/config-v2.ts"
+click node_pkg_graph "https://github.com/vercel/turborepo/blob/main/crates/turborepo-repository/src/package_graph/mod.rs"
+click node_task_definition "https://github.com/vercel/turborepo/blob/main/crates/turborepo-types/src/lib.rs"
+click node_loader_trait "https://github.com/vercel/turborepo/blob/main/crates/turborepo-task-graph/src/loader.rs"
+click node_engine_builder "https://github.com/vercel/turborepo/blob/main/crates/turborepo-task-graph/src/builder.rs"
+click node_build_inner "https://github.com/vercel/turborepo/blob/main/crates/turborepo-task-graph/src/builder.rs"
+click node_definition_chain "https://github.com/vercel/turborepo/blob/main/crates/turborepo-task-graph/src/builder/definitions.rs"
+click node_task_graph "https://github.com/vercel/turborepo/blob/main/crates/turborepo-task-graph/src/lib.rs"
+click node_scope_change "https://github.com/vercel/turborepo/blob/main/crates/turborepo-scope/src/change_detector.rs"
+click node_filter_resolver "https://github.com/vercel/turborepo/blob/main/crates/turborepo-scope/src/filter.rs"
+click node_match_tasks "https://github.com/vercel/turborepo/blob/main/crates/turborepo-task-graph/src/affected.rs"
+click node_glob_meta "https://github.com/vercel/turborepo/blob/main/crates/turborepo-task-graph/src/affected.rs"
+click node_prune_input "https://github.com/vercel/turborepo/blob/main/crates/turborepo-prune/src/lib.rs"
+click node_prune_tasks "https://github.com/vercel/turborepo/blob/main/crates/turborepo-prune/src/tasks.rs"
+click node_copy_plan "https://github.com/vercel/turborepo/blob/main/crates/turborepo-prune/src/copy.rs"
+click node_oid_hash "https://github.com/vercel/turborepo/blob/main/crates/turborepo-scm/src/oid_hash.rs"
+click node_file_hash "https://github.com/vercel/turborepo/blob/main/crates/turborepo-scm/src/crlf.rs"
+click node_task_hasher "https://github.com/vercel/turborepo/blob/main/crates/turborepo-task-hash/src/lib.rs"
+click node_hash_plan "https://github.com/vercel/turborepo/blob/main/crates/turborepo-task-hash/src/plan.rs"
+click node_global_hash "https://github.com/vercel/turborepo/blob/main/crates/turborepo-task-hash/src/global_hash.rs"
+click node_capnp "https://github.com/vercel/turborepo/blob/main/crates/turborepo-hash/src/proto.capnp"
+click node_fs_cache "https://github.com/vercel/turborepo/blob/main/crates/turborepo-cache/src/fs.rs"
+click node_cache_mux "https://github.com/vercel/turborepo/blob/main/crates/turborepo-cache/src/multiplexer.rs"
+click node_store_trait "https://github.com/vercel/turborepo/blob/main/crates/turborepo-cache/src/store.rs"
+click node_archive_create "https://github.com/vercel/turborepo/blob/main/crates/turborepo-cache/src/cache_archive/create.rs"
+click node_http_cache "https://github.com/vercel/turborepo/blob/main/crates/turborepo-cache/src/http.rs"
+click node_sig_auth "https://github.com/vercel/turborepo/blob/main/crates/turborepo-cache/src/signature_authentication.rs"
+click node_outage_breaker "https://github.com/vercel/turborepo/blob/main/crates/turborepo-cache/src/outage_breaker.rs"
+click node_task_plan "https://github.com/vercel/turborepo/blob/main/crates/turborepo-run/src/task_plan.rs"
+click node_selection "https://github.com/vercel/turborepo/blob/main/crates/turborepo-run/src/plan.rs"
+click node_cache_handle "https://github.com/vercel/turborepo/blob/main/crates/turborepo-run/src/session.rs"
+click node_grpc_service "https://github.com/vercel/turborepo/blob/main/crates/turborepo-daemon/src/server.rs"
+click node_turbod_proto "https://github.com/vercel/turborepo/blob/main/crates/turborepo-daemon/src/proto/turbod.proto"
+click node_daemon_client "https://github.com/vercel/turborepo/blob/main/crates/turborepo-daemon/src/client.rs"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_config_v2,node_pkg_graph,node_task_definition,node_task_plan,node_selection,node_cache_handle toneBlue
+class node_loader_trait,node_engine_builder,node_build_inner,node_definition_chain,node_task_graph,node_grpc_service,node_turbod_proto,node_daemon_client toneAmber
+class node_scope_change,node_filter_resolver,node_match_tasks,node_glob_meta,node_prune_input,node_prune_tasks,node_copy_plan toneMint
+class node_oid_hash,node_file_hash,node_task_hasher,node_hash_plan,node_global_hash,node_capnp toneRose
+class node_fs_cache,node_cache_mux,node_store_trait,node_archive_create toneIndigo
+class node_http_cache,node_sig_auth,node_outage_breaker toneTeal
