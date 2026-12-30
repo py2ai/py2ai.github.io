@@ -1,0 +1,132 @@
+flowchart TD
+
+subgraph group_host["Host composition"]
+  node_host_composition{{"CompositionHostBuilder<br/>MEF container builder"}}
+  node_workspace_init["WorkspaceInitializer<br/>startup sequencer"]
+  node_request_packet["RequestPacket<br/>wire envelope"]
+  node_manual_watcher["ManualFileSystemWatcher<br/>callback registry"]
+end
+
+subgraph group_dispatch["Endpoint dispatch"]
+  node_endpoint_handler{{"EndpointHandler<br/>typed dispatcher"}}
+  node_export_handler["RequestHandlerExportHandler<br/>handler wrapper"]
+  node_language_predicate["LanguagePredicateHandler<br/>extension router"]
+end
+
+subgraph group_contracts["Shared contracts"]
+  node_endpoint_attr["OmniSharpEndpoint attribute<br/>metadata attribute"]
+  node_handler_attr["OmniSharpHandler attribute<br/>metadata attribute"]
+  node_endpoints_table["OmniSharpEndpoints<br/>route constants"]
+  node_request_model["Request<br/>base DTO"]
+  node_project_system_contract["IProjectSystem<br/>service contract"]
+end
+
+subgraph group_workspace["Roslyn workspace"]
+  node_omnisharp_workspace[("OmniSharpWorkspace<br/>Workspace subclass")]
+  node_buffer_manager["BufferManager<br/>editor text cache"]
+  node_text_loader["OmniSharpTextLoader"]
+  node_project_event_forwarder["ProjectEventForwarder<br/>workspace event bridge"]
+  node_workspace_info_service["WorkspaceInformationService<br/>Projects handler"]
+end
+
+subgraph group_handlers["C&#35; handlers"]
+  node_completion_service{{"CompletionService<br/>request handler"}}
+  node_completion_cache["CompletionListCache<br/>resolve cache"]
+  node_completion_builder["CompletionListBuilder<br/>item mapper"]
+  node_goto_definition["GotoDefinitionService<br/>navigation handler"]
+  node_code_structure["CodeStructureService<br/>structure handler"]
+  node_format_range["FormatRangeService<br/>formatting handler"]
+  node_diagnostics_service["DiagnosticsService<br/>request handler"]
+end
+
+subgraph group_analysis["Background analysis"]
+  node_async_work_queue{{"AsyncAnalyzerWorkQueue<br/>two-lane queue"}}
+  node_diagnostic_worker["CSharpDiagnosticWorkerWithAnalyzers<br/>analyzer host"]
+end
+
+subgraph group_build["Project loading"]
+  node_project_system{{"ProjectSystem<br/>MSBuild project system"}}
+  node_project_manager["ProjectManager<br/>load queue"]
+  node_project_loader["ProjectLoader<br/>design-time build driver"]
+  node_build_host["RoslynBuildHost<br/>out-of-process MSBuild"]
+  node_project_file_info["ProjectFileInfo<br/>evaluated project"]
+end
+
+node_host_composition -->|"builds handler map"| node_endpoint_handler
+node_host_composition -->|"creates the workspace export"| node_omnisharp_workspace
+node_workspace_init -->|"starts project systems"| node_project_system
+node_workspace_init -->|"Initialize at L32"| node_project_event_forwarder
+node_endpoint_attr -->|"request and response types"| node_endpoint_handler
+node_endpoints_table -->|"route name"| node_endpoint_attr
+node_endpoint_handler -->|"loads exports lazily"| node_export_handler
+node_endpoint_handler -->|"asks for language"| node_language_predicate
+node_endpoint_handler -->|"dispatch"| node_completion_service
+node_endpoint_handler -->|"deserialises"| node_request_model
+node_endpoint_handler -->|"updatebuffer pre-pass"| node_buffer_manager
+node_request_packet -->|"Handle at L98"| node_endpoint_handler
+node_handler_attr -->|"completion endpoints"| node_completion_service
+node_handler_attr -->|"diagnostics endpoint"| node_diagnostics_service
+node_handler_attr -->|"Projects language"| node_workspace_info_service
+node_language_predicate -->|"reads Extensions"| node_project_system_contract
+node_buffer_manager -->|"TryApplyChanges"| node_omnisharp_workspace
+node_buffer_manager -->|"transient documents"| node_text_loader
+node_manual_watcher -->|"file callbacks"| node_buffer_manager
+node_omnisharp_workspace -->|"workspace changed"| node_project_event_forwarder
+node_completion_service -->|"UpdateCache"| node_completion_cache
+node_completion_service -->|"BuildCompletionItems"| node_completion_builder
+node_completion_service -->|"GetDocument"| node_omnisharp_workspace
+node_goto_definition -->|"GetDocument"| node_omnisharp_workspace
+node_code_structure -->|"GetDocument"| node_omnisharp_workspace
+node_format_range -->|"GetDocument"| node_omnisharp_workspace
+node_diagnostics_service -->|"QueueDocumentsForDiagnostics"| node_diagnostic_worker
+node_diagnostic_worker -->|"TakeWorkAsync"| node_async_work_queue
+node_async_work_queue -->|"QueueItem"| node_diagnostic_worker
+node_project_system -->|"new ProjectManager"| node_project_manager
+node_project_manager -->|"LoadProject"| node_project_loader
+node_project_loader -->|"BuildProject"| node_build_host
+node_build_host -->|"BuildHostProject"| node_project_file_info
+node_project_file_info -->|"ProjectInfo"| node_omnisharp_workspace
+node_project_manager -->|"AddProject"| node_omnisharp_workspace
+node_manual_watcher -->|"csproj and editorconfig changes"| node_project_manager
+node_diagnostic_worker -->|"CurrentSolution"| node_omnisharp_workspace
+
+click node_host_composition "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Host/CompositionHostBuilder.cs"
+click node_workspace_init "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Host/WorkspaceInitializer.cs"
+click node_request_packet "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Host/Protocol/RequestPacket.cs"
+click node_manual_watcher "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Host/FileWatching/ManualFileSystemWatcher.cs"
+click node_endpoint_handler "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Host/Endpoint/EndpointHandler.cs"
+click node_export_handler "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Host/Endpoint/Exports/RequestHandlerExportHandler.cs"
+click node_language_predicate "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Host/Endpoint/LanguagePredicateHandler.cs"
+click node_endpoint_attr "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Abstractions/Mef/OmniSharpEndpointAttribute.cs"
+click node_handler_attr "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Abstractions/Mef/OmniSharpHandlerAttribute.cs"
+click node_endpoints_table "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Abstractions/OmniSharpEndpoints.cs"
+click node_request_model "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Abstractions/Models/Request.cs"
+click node_project_system_contract "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Abstractions/Services/IProjectSystem.cs"
+click node_omnisharp_workspace "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn/OmniSharpWorkspace.cs"
+click node_buffer_manager "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn/BufferManager.cs"
+click node_text_loader "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn/OmniSharpTextLoader.cs"
+click node_project_event_forwarder "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn/ProjectEventForwarder.cs"
+click node_workspace_info_service "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn/WorkspaceInformationService.cs"
+click node_completion_service "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn.CSharp/Services/Completion/CompletionService.cs"
+click node_completion_cache "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn.CSharp/Services/Completion/CompletionListCache.cs"
+click node_completion_builder "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn.CSharp/Services/Completion/CompletionListBuilder.cs"
+click node_goto_definition "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn.CSharp/Services/Navigation/GotoDefinitionService.cs"
+click node_code_structure "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn.CSharp/Services/Structure/CodeStructureService.cs"
+click node_format_range "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn.CSharp/Services/Formatting/FormatRangeService.cs"
+click node_diagnostics_service "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn.CSharp/Services/Diagnostics/DiagnosticsService.cs"
+click node_async_work_queue "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn.CSharp/Workers/Diagnostics/AsyncAnalyzerWorkQueue.cs"
+click node_diagnostic_worker "https://github.com/OmniSharp/omnisharp-roslyn/blob/master/src/OmniSharp.Roslyn.CSharp/Workers/Diagnostics/CSharpDiagnosticWorkerWithAnalyzers.cs"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_host_composition,node_workspace_init,node_request_packet,node_manual_watcher,node_project_system,node_project_manager,node_project_loader,node_build_host,node_project_file_info toneBlue
+class node_endpoint_handler,node_export_handler,node_language_predicate toneAmber
+class node_endpoint_attr,node_handler_attr,node_endpoints_table,node_request_model,node_project_system_contract toneMint
+class node_omnisharp_workspace,node_buffer_manager,node_text_loader,node_project_event_forwarder,node_workspace_info_service toneRose
+class node_completion_service,node_completion_cache,node_completion_builder,node_goto_definition,node_code_structure,node_format_range,node_diagnostics_service toneIndigo
+class node_async_work_queue,node_diagnostic_worker toneTeal
