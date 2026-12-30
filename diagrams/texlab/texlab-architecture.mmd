@@ -1,0 +1,142 @@
+flowchart TD
+
+subgraph group_frontend["LSP Frontend"]
+  node_main_cli["main&#40;&#41;<br/>[main.rs]"]
+  node_server_exec["Server::exec&#40;&#41;<br/>[server.rs]"]
+  node_capabilities["Server::capabilities&#40;&#41;<br/>[server.rs]"]
+  node_msg_loop["process_messages&#40;&#41;<br/>[server.rs]"]
+  node_req_dispatch["RequestDispatcher::on&#40;&#41;<br/>[dispatch.rs]"]
+  node_diag_pub["DiagnosticsPublisher"]
+  node_file_watcher["FileWatcher<br/>[server.rs]"]
+end
+
+subgraph group_db["Document Store"]
+  node_workspace["Workspace<br/>[workspace.rs]"]
+  node_doc_parse["Document::parse&#40;&#41;<br/>[document.rs]"]
+  node_line_index["LineIndex<br/>[lib.rs]"]
+  node_dep_graph["deps::Graph::new&#40;&#41;<br/>[graph.rs]"]
+  node_project_root["ProjectRoot::walk_and_find&#40;&#41;<br/>[root.rs]"]
+  node_semantics_tex["Semantics::process_root&#40;&#41;<br/>[tex.rs]"]
+  node_config["Config<br/>[config.rs]"]
+end
+
+subgraph group_syntax["Syntax Tree"]
+  node_parser["Parser::parse&#40;&#41;<br/>[latex.rs]"]
+  node_lexer["Lexer<br/>[lexer.rs]"]
+  node_kinds["SyntaxKind<br/>[kind.rs]"]
+  node_cst["cst_node! AST<br/>[cst.rs]"]
+  node_bibtex_parser["parse_bibtex&#40;&#41;<br/>[bibtex.rs]"]
+  node_build_log_parser["parse_build_log&#40;&#41;<br/>[build_log.rs]"]
+  node_file_list["parse_file_list&#40;&#41;<br/>[file_list.rs]"]
+end
+
+subgraph group_features["Language Features"]
+  node_completion["completion::complete&#40;&#41;<br/>[lib.rs]"]
+  node_providers["providers<br/>[providers.rs]"]
+  node_feature_completion["features::completion<br/>[completion.rs]"]
+  node_hover["hover::find&#40;&#41;<br/>[lib.rs]"]
+  node_definition["goto_definition&#40;&#41;<br/>[lib.rs]"]
+end
+
+subgraph group_tooling["Build and Tooling"]
+  node_build_cmd["BuildCommand::new&#40;&#41;<br/>[build.rs]"]
+  node_placeholders["replace_placeholders&#40;&#41;<br/>[placeholders.rs]"]
+  node_distro["Distro::detect&#40;&#41;<br/>[lib.rs]"]
+  node_chktex["chktex::Command<br/>[chktex.rs]"]
+  node_diag_mgr["diagnostics::Manager<br/>[manager.rs]"]
+end
+
+subgraph group_bib["Bibliography"]
+  node_citeproc["citeproc::render&#40;&#41;<br/>[driver.rs]"]
+  node_bib_fields["field::author<br/>[author.rs]"]
+  node_semantics_bib["bib::Semantics<br/>[bib.rs]"]
+end
+
+node_main_cli -->|"Connection::stdio&#40;&#41;"| node_server_exec
+node_server_exec -->|"InitializeResult"| node_capabilities
+node_server_exec -->|"run&#40;options&#41;"| node_msg_loop
+node_msg_loop -->|"Message::Request"| node_req_dispatch
+node_msg_loop -->|"InternalMessage::FileEvent"| node_file_watcher
+node_msg_loop -->|"InternalMessage::Diagnostics"| node_diag_pub
+node_req_dispatch -->|"run_query closes over Arc&lt;RwLock&gt;"| node_workspace
+node_workspace -->|"open&#40;&#41; / edit&#40;&#41;"| node_doc_parse
+node_doc_parse -->|"parse_latex&#40;&#41;"| node_parser
+node_doc_parse -->|"LineIndex::new&#40;&amp;text&#41;"| node_line_index
+node_doc_parse -->|"process_root&#40;&#41;"| node_semantics_tex
+node_doc_parse -->|"parse_bibtex&#40;&#41;"| node_bibtex_parser
+node_workspace -->|"rebuilt for every document"| node_dep_graph
+node_dep_graph -->|"walk_and_find&#40;&#41;"| node_project_root
+node_dep_graph -->|"lookup&#40;edge.target&#41;"| node_workspace
+node_workspace -->|"config&#40;&#41;"| node_config
+node_parser -->|"eat&#40;&#41; pops a token"| node_lexer
+node_parser -->|"start_node&#40;kind&#41;"| node_kinds
+node_kinds -->|"can_cast&#40;&#41; match arms"| node_cst
+node_cst -->|"typed node walk"| node_semantics_tex
+node_file_list -->|"EdgeData::FileList"| node_dep_graph
+node_build_log_parser -->|"BuildError list"| node_diag_mgr
+node_req_dispatch -->|"Completion arm"| node_feature_completion
+node_feature_completion -->|"completion::complete&#40;&#41;"| node_completion
+node_completion -->|"each provider scores items"| node_providers
+node_providers -->|"labels, citations, includes"| node_workspace
+node_req_dispatch -->|"HoverRequest arm"| node_hover
+node_req_dispatch -->|"GotoDefinition arm"| node_definition
+node_hover -->|"citation hover"| node_citeproc
+node_citeproc -->|"typed field access"| node_bib_fields
+node_citeproc -->|"string definitions"| node_semantics_bib
+node_completion -->|"citation keys"| node_semantics_bib
+node_msg_loop -->|"did_save / BuildRequest"| node_build_cmd
+node_build_cmd -->|"compile_dir"| node_project_root
+node_build_cmd -->|"%f expansion"| node_placeholders
+node_build_cmd -->|"resolved file names"| node_distro
+node_msg_loop -->|"on_save / on_edit"| node_chktex
+node_chktex -->|"update_chktex&#40;&#41;"| node_diag_mgr
+node_diag_mgr -->|"collect&#40;&#41; per Url"| node_diag_pub
+
+click node_main_cli "https://github.com/latex-lsp/texlab/blob/master/crates/texlab/src/main.rs"
+click node_server_exec "https://github.com/latex-lsp/texlab/blob/master/crates/texlab/src/server.rs"
+click node_capabilities "https://github.com/latex-lsp/texlab/blob/master/crates/texlab/src/server.rs"
+click node_msg_loop "https://github.com/latex-lsp/texlab/blob/master/crates/texlab/src/server.rs"
+click node_req_dispatch "https://github.com/latex-lsp/texlab/blob/master/crates/texlab/src/server/dispatch.rs"
+click node_diag_pub "https://github.com/latex-lsp/texlab/blob/master/crates/texlab/src/server/diagnostics_publisher.rs"
+click node_file_watcher "https://github.com/latex-lsp/texlab/blob/master/crates/texlab/src/server.rs"
+click node_workspace "https://github.com/latex-lsp/texlab/blob/master/crates/base-db/src/workspace.rs"
+click node_doc_parse "https://github.com/latex-lsp/texlab/blob/master/crates/base-db/src/document.rs"
+click node_line_index "https://github.com/latex-lsp/texlab/blob/master/crates/line-index/src/lib.rs"
+click node_dep_graph "https://github.com/latex-lsp/texlab/blob/master/crates/base-db/src/deps/graph.rs"
+click node_project_root "https://github.com/latex-lsp/texlab/blob/master/crates/base-db/src/deps/root.rs"
+click node_semantics_tex "https://github.com/latex-lsp/texlab/blob/master/crates/base-db/src/semantics/tex.rs"
+click node_config "https://github.com/latex-lsp/texlab/blob/master/crates/base-db/src/config.rs"
+click node_parser "https://github.com/latex-lsp/texlab/blob/master/crates/parser/src/latex.rs"
+click node_lexer "https://github.com/latex-lsp/texlab/blob/master/crates/parser/src/latex/lexer.rs"
+click node_kinds "https://github.com/latex-lsp/texlab/blob/master/crates/syntax/src/latex/kind.rs"
+click node_cst "https://github.com/latex-lsp/texlab/blob/master/crates/syntax/src/latex/cst.rs"
+click node_bibtex_parser "https://github.com/latex-lsp/texlab/blob/master/crates/parser/src/bibtex.rs"
+click node_build_log_parser "https://github.com/latex-lsp/texlab/blob/master/crates/parser/src/build_log.rs"
+click node_file_list "https://github.com/latex-lsp/texlab/blob/master/crates/parser/src/file_list.rs"
+click node_completion "https://github.com/latex-lsp/texlab/blob/master/crates/completion/src/lib.rs"
+click node_providers "https://github.com/latex-lsp/texlab/blob/master/crates/completion/src/providers.rs"
+click node_feature_completion "https://github.com/latex-lsp/texlab/blob/master/crates/texlab/src/features/completion.rs"
+click node_hover "https://github.com/latex-lsp/texlab/blob/master/crates/hover/src/lib.rs"
+click node_definition "https://github.com/latex-lsp/texlab/blob/master/crates/definition/src/lib.rs"
+click node_build_cmd "https://github.com/latex-lsp/texlab/blob/master/crates/commands/src/build.rs"
+click node_placeholders "https://github.com/latex-lsp/texlab/blob/master/crates/commands/src/placeholders.rs"
+click node_distro "https://github.com/latex-lsp/texlab/blob/master/crates/distro/src/lib.rs"
+click node_chktex "https://github.com/latex-lsp/texlab/blob/master/crates/diagnostics/src/chktex.rs"
+click node_diag_mgr "https://github.com/latex-lsp/texlab/blob/master/crates/diagnostics/src/manager.rs"
+click node_citeproc "https://github.com/latex-lsp/texlab/blob/master/crates/citeproc/src/driver.rs"
+click node_bib_fields "https://github.com/latex-lsp/texlab/blob/master/crates/bibtex-utils/src/field/author.rs"
+click node_semantics_bib "https://github.com/latex-lsp/texlab/blob/master/crates/base-db/src/semantics/bib.rs"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_main_cli,node_server_exec,node_capabilities,node_msg_loop,node_req_dispatch,node_diag_pub,node_file_watcher toneBlue
+class node_workspace,node_doc_parse,node_line_index,node_dep_graph,node_project_root,node_semantics_tex,node_config toneAmber
+class node_parser,node_lexer,node_kinds,node_cst,node_bibtex_parser,node_build_log_parser,node_file_list toneMint
+class node_completion,node_providers,node_feature_completion,node_hover,node_definition toneRose
+class node_build_cmd,node_placeholders,node_distro,node_chktex,node_diag_mgr toneIndigo
+class node_citeproc,node_bib_fields,node_semantics_bib toneTeal
