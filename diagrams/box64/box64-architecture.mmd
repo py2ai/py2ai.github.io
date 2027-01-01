@@ -1,0 +1,134 @@
+flowchart TD
+
+subgraph group_build["Compile time choices"]
+  node_cmake_root["CMakeLists.txt<br/>[CMakeLists.txt]"]
+  node_step_targets["native_pass0..3<br/>[CMakeLists.txt]"]
+  node_wrappers_gen["rebuild_wrappers.py"]
+  node_gitrev["git_head.h<br/>[CMakeLists.txt]"]
+end
+
+subgraph group_loader["ELF layer"]
+  node_elf_parser["elfparser.c<br/>[elfparser.c]"]
+  node_elf_loader["elfloader.c<br/>[elfloader.c]"]
+  node_elf_loader32["elfloader32.c<br/>[elfloader32.c]"]
+  node_elf_hacks["elfhacks.c<br/>[elfhacks.c]"]
+  node_elf_dwarf["elfdwarf_private.c<br/>[elfdwarf_private.c]"]
+  node_elf_hash["elfhash.c<br/>[elfhash.c]"]
+end
+
+subgraph group_bridge["Wrapped libraries"]
+  node_wrapped_libc["wrappedlibc.c<br/>[wrappedlibc.c]"]
+  node_libc_symbols["wrappedlibc_private.h"]
+  node_symbol_tables["wrappedlib_init.h<br/>[wrappedlib_init.h]"]
+  node_functions_list["functions_list.txt<br/>[functions_list.txt]"]
+  node_pthread_wrap["wrappedlibpthread.c"]
+  node_lz4_wrap["wrappedlz4.c<br/>[wrappedlz4.c]"]
+  node_zstd_wrap["wrappedzstd.c<br/>[wrappedzstd.c]"]
+end
+
+subgraph group_translate["Four pass translator"]
+  node_native_pass["dynarec_native_pass.c"]
+  node_fill_block["fill_block64<br/>[dynarec_native.c]"]
+  node_workspace["dynarec_workspace_t<br/>[dynarec_native.c]"]
+  node_helper_h["dynarec_arm64_helper.h"]
+  node_step3_emit["dynarec_arm64_pass3.h"]
+  node_arm64_00["dynarec_arm64_00.c<br/>[dynarec_arm64_00.c]"]
+  node_arm64_660f["dynarec_arm64_660f.c"]
+  node_emitter["arm64_emitter.h<br/>[arm64_emitter.h]"]
+  node_regmap["arm64_mapping.h<br/>[arm64_mapping.h]"]
+  node_flags_pass["updateflags_arm64_pass.c"]
+  node_neon_cache["dynarec_arm64_functions.c"]
+end
+
+subgraph group_runtime["Dispatch and block store"]
+  node_dispatch["dynarec.c<br/>[dynarec.c]"]
+  node_block_table["dynablock.c<br/>[dynablock.c]"]
+  node_block_struct["dynablock_t"]
+  node_dynacache["dynacache_compress.c"]
+  node_cache_reloc["dynacache_reloc.c<br/>[dynacache_reloc.c]"]
+end
+
+node_cmake_root -->|"defines STEP"| node_step_targets
+node_cmake_root -->|"add_custom_command"| node_wrappers_gen
+node_cmake_root -->|"generates"| node_gitrev
+node_wrappers_gen -->|"writes"| node_functions_list
+node_wrappers_gen -->|"generated headers"| node_symbol_tables
+node_libc_symbols -->|"included by"| node_symbol_tables
+node_wrapped_libc -->|"symbol list"| node_libc_symbols
+node_wrapped_libc -->|"shared init header"| node_pthread_wrap
+node_wrapped_libc -->|"shared init header"| node_lz4_wrap
+node_wrapped_libc -->|"shared init header"| node_zstd_wrap
+node_symbol_tables -->|"signature ids"| node_functions_list
+node_elf_loader -->|"header parse"| node_elf_parser
+node_elf_loader -->|"32 bit sibling"| node_elf_loader32
+node_elf_loader -->|"dynamic tags"| node_elf_hacks
+node_elf_loader -->|"trace symbols"| node_elf_dwarf
+node_elf_loader -->|"symbol lookup"| node_elf_hash
+node_elf_loader -->|"DT_NEEDED libc"| node_wrapped_libc
+node_dispatch -->|"fastDBGetBlock"| node_block_table
+node_block_table -->|"on a miss"| node_fill_block
+node_fill_block -->|"BUILD_PASS1"| node_native_pass
+node_fill_block -->|"reuses"| node_workspace
+node_fill_block -->|"BUILD_PASS3"| node_step3_emit
+node_helper_h -->|"selected by STEP"| node_step3_emit
+node_arm64_00 -->|"includes"| node_helper_h
+node_step3_emit -->|"EMIT writes"| node_emitter
+node_native_pass -->|"opcode map"| node_arm64_00
+node_native_pass -->|"66 0F map"| node_arm64_660f
+node_arm64_00 -->|"TO_NAT"| node_regmap
+node_arm64_00 -->|"encoders"| node_emitter
+node_arm64_00 -->|"lazy flags"| node_flags_pass
+node_arm64_660f -->|"xmm registers"| node_neon_cache
+node_block_table -->|"allocates"| node_block_struct
+node_block_table -->|"block or NULL"| node_dispatch
+node_block_table -->|"save on exit"| node_dynacache
+node_cache_reloc -->|"fixes relocs"| node_block_struct
+node_dynacache -->|"restore path"| node_cache_reloc
+node_symbol_tables -->|"bridge stub bytes"| node_block_table
+
+click node_cmake_root "https://github.com/ptitSeb/box64/blob/main/CMakeLists.txt"
+click node_step_targets "https://github.com/ptitSeb/box64/blob/main/CMakeLists.txt"
+click node_wrappers_gen "https://github.com/ptitSeb/box64/blob/main/rebuild_wrappers.py"
+click node_gitrev "https://github.com/ptitSeb/box64/blob/main/CMakeLists.txt"
+click node_elf_parser "https://github.com/ptitSeb/box64/blob/main/src/elfs/elfparser.c"
+click node_elf_loader "https://github.com/ptitSeb/box64/blob/main/src/elfs/elfloader.c"
+click node_elf_loader32 "https://github.com/ptitSeb/box64/blob/main/src/elfs/elfloader32.c"
+click node_elf_hacks "https://github.com/ptitSeb/box64/blob/main/src/elfs/elfhacks.c"
+click node_elf_dwarf "https://github.com/ptitSeb/box64/blob/main/src/elfs/elfdwarf_private.c"
+click node_elf_hash "https://github.com/ptitSeb/box64/blob/main/src/elfs/elfhash.c"
+click node_wrapped_libc "https://github.com/ptitSeb/box64/blob/main/src/wrapped/wrappedlibc.c"
+click node_libc_symbols "https://github.com/ptitSeb/box64/blob/main/src/wrapped/wrappedlibc_private.h"
+click node_symbol_tables "https://github.com/ptitSeb/box64/blob/main/src/wrapped/wrappedlib_init.h"
+click node_functions_list "https://github.com/ptitSeb/box64/blob/main/src/wrapped/generated/functions_list.txt"
+click node_pthread_wrap "https://github.com/ptitSeb/box64/blob/main/src/wrapped/wrappedlibpthread.c"
+click node_lz4_wrap "https://github.com/ptitSeb/box64/blob/main/src/wrapped/wrappedlz4.c"
+click node_zstd_wrap "https://github.com/ptitSeb/box64/blob/main/src/wrapped/wrappedzstd.c"
+click node_native_pass "https://github.com/ptitSeb/box64/blob/main/src/dynarec/dynarec_native_pass.c"
+click node_fill_block "https://github.com/ptitSeb/box64/blob/main/src/dynarec/dynarec_native.c"
+click node_workspace "https://github.com/ptitSeb/box64/blob/main/src/dynarec/dynarec_native.c"
+click node_helper_h "https://github.com/ptitSeb/box64/blob/main/src/dynarec/arm64/dynarec_arm64_helper.h"
+click node_step3_emit "https://github.com/ptitSeb/box64/blob/main/src/dynarec/arm64/dynarec_arm64_pass3.h"
+click node_arm64_00 "https://github.com/ptitSeb/box64/blob/main/src/dynarec/arm64/dynarec_arm64_00.c"
+click node_arm64_660f "https://github.com/ptitSeb/box64/blob/main/src/dynarec/arm64/dynarec_arm64_660f.c"
+click node_emitter "https://github.com/ptitSeb/box64/blob/main/src/dynarec/arm64/arm64_emitter.h"
+click node_regmap "https://github.com/ptitSeb/box64/blob/main/src/dynarec/arm64/arm64_mapping.h"
+click node_flags_pass "https://github.com/ptitSeb/box64/blob/main/src/dynarec/arm64/updateflags_arm64_pass.c"
+click node_neon_cache "https://github.com/ptitSeb/box64/blob/main/src/dynarec/arm64/dynarec_arm64_functions.c"
+click node_dispatch "https://github.com/ptitSeb/box64/blob/main/src/dynarec/dynarec.c"
+click node_block_table "https://github.com/ptitSeb/box64/blob/main/src/dynarec/dynablock.c"
+click node_block_struct "https://github.com/ptitSeb/box64/blob/main/src/dynarec/dynablock_private.h"
+click node_dynacache "https://github.com/ptitSeb/box64/blob/main/src/dynarec/dynacache_compress.c"
+click node_cache_reloc "https://github.com/ptitSeb/box64/blob/main/src/dynarec/dynacache_reloc.c"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cmake_root,node_step_targets,node_wrappers_gen,node_gitrev toneBlue
+class node_elf_parser,node_elf_loader,node_elf_loader32,node_elf_hacks,node_elf_dwarf,node_elf_hash toneAmber
+class node_wrapped_libc,node_libc_symbols,node_symbol_tables,node_functions_list,node_pthread_wrap,node_lz4_wrap,node_zstd_wrap toneMint
+class node_native_pass,node_fill_block,node_workspace,node_helper_h,node_step3_emit,node_arm64_00,node_arm64_660f,node_emitter,node_regmap,node_flags_pass,node_neon_cache toneRose
+class node_dispatch,node_block_table,node_block_struct,node_dynacache,node_cache_reloc toneIndigo

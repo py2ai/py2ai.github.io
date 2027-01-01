@@ -1,0 +1,68 @@
+flowchart TD
+
+subgraph group_build["Build and symbol generation"]
+  node_cmake_build["CMakeLists.txt<br/>[CMakeLists.txt]"]
+  node_wrappers_gen["rebuild_wrappers.py"]
+end
+
+subgraph group_loader["ELF load and relocation"]
+  node_elf_parser["elfparser.c<br/>[elfparser.c]"]
+  node_elf_loader["elfloader.c<br/>[elfloader.c]"]
+end
+
+subgraph group_bridge["Wrapped host libraries"]
+  node_wrapped_libc["wrappedlibc.c<br/>[wrappedlibc.c]"]
+  node_libc_symbols["wrappedlibc_private.h"]
+  node_symbol_tables["wrappedlib_init.h<br/>[wrappedlib_init.h]"]
+end
+
+subgraph group_translate["x86 to AArch64 translation"]
+  node_native_pass["dynarec_native_pass.c"]
+  node_block_builder["fill_block64<br/>[dynarec_native.c]"]
+  node_arm64_handlers["dynarec_arm64_00.c<br/>[dynarec_arm64_00.c]"]
+  node_emitter["arm64_emitter.h<br/>[arm64_emitter.h]"]
+end
+
+subgraph group_runtime["Block table and dispatch"]
+  node_block_table["dynablock.c<br/>[dynablock.c]"]
+end
+
+node_cmake_build -->|"runs at build time"| node_wrappers_gen
+node_cmake_build -->|"STEP=0..3"| node_native_pass
+node_wrappers_gen -->|"generates headers"| node_symbol_tables
+node_elf_loader -->|"reads headers"| node_elf_parser
+node_elf_loader -->|"libc resolves here"| node_wrapped_libc
+node_wrapped_libc -->|"includes"| node_libc_symbols
+node_libc_symbols -->|"expanded by X-macro"| node_symbol_tables
+node_symbol_tables -->|"0xCC SC stubs"| node_block_builder
+node_native_pass -->|"dispatch"| node_arm64_handlers
+node_arm64_handlers -->|"encodes words"| node_emitter
+node_native_pass -->|"called by pass 1"| node_block_builder
+node_block_builder -->|"publishes block"| node_block_table
+node_block_table -->|"jump table target"| node_arm64_handlers
+
+click node_cmake_build "https://github.com/ptitSeb/box64/blob/main/CMakeLists.txt"
+click node_wrappers_gen "https://github.com/ptitSeb/box64/blob/main/rebuild_wrappers.py"
+click node_elf_parser "https://github.com/ptitSeb/box64/blob/main/src/elfs/elfparser.c"
+click node_elf_loader "https://github.com/ptitSeb/box64/blob/main/src/elfs/elfloader.c"
+click node_wrapped_libc "https://github.com/ptitSeb/box64/blob/main/src/wrapped/wrappedlibc.c"
+click node_libc_symbols "https://github.com/ptitSeb/box64/blob/main/src/wrapped/wrappedlibc_private.h"
+click node_symbol_tables "https://github.com/ptitSeb/box64/blob/main/src/wrapped/wrappedlib_init.h"
+click node_native_pass "https://github.com/ptitSeb/box64/blob/main/src/dynarec/dynarec_native_pass.c"
+click node_block_builder "https://github.com/ptitSeb/box64/blob/main/src/dynarec/dynarec_native.c"
+click node_arm64_handlers "https://github.com/ptitSeb/box64/blob/main/src/dynarec/arm64/dynarec_arm64_00.c"
+click node_emitter "https://github.com/ptitSeb/box64/blob/main/src/dynarec/arm64/arm64_emitter.h"
+click node_block_table "https://github.com/ptitSeb/box64/blob/main/src/dynarec/dynablock.c"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cmake_build,node_wrappers_gen toneBlue
+class node_elf_parser,node_elf_loader toneAmber
+class node_wrapped_libc,node_libc_symbols,node_symbol_tables toneMint
+class node_native_pass,node_block_builder,node_arm64_handlers,node_emitter toneRose
+class node_block_table toneIndigo
