@@ -1,0 +1,140 @@
+flowchart TD
+
+subgraph group_startup["Startup, loop &amp; settings tree"]
+  node_main["main&#40;&#41;<br/>[main.cpp]"]
+  node_config_class["class Config<br/>[config.h]"]
+  node_parse_config_file["Config::ParseConfigFile&#40;&#41;<br/>[config.cpp]"]
+  node_property_class["class Property<br/>[setup.h]"]
+  node_section_prop["class SectionProp<br/>[setup.h]"]
+  node_dosbox_init["DOSBOX_Init&#40;&#41;<br/>[dosbox.cpp]"]
+  node_normal_loop["normal_loop&#40;&#41;<br/>[dosbox.cpp]"]
+  node_run_machine["DOSBOX_RunMachine&#40;&#41;<br/>[dosbox.cpp]"]
+end
+
+subgraph group_cpu["x86 decoding &amp; translation"]
+  node_cpudecoder["cpudecoder<br/>[cpu.h]"]
+  node_core_normal["CPU_Core_Normal_Run&#40;&#41;<br/>[core_normal.cpp]"]
+  node_core_prefetch["CPU_Core_Prefetch_Run&#40;&#41;<br/>[core_prefetch.cpp]"]
+  node_prefetch_buffer["prefetch_buffer&#91;MAX_PQ_SIZE&#93;<br/>[core_prefetch.cpp]"]
+  node_core_dynrec["CPU_Core_Dynrec_Run&#40;&#41;<br/>[core_dynrec.cpp]"]
+  node_dyn_cache["struct CacheBlock<br/>[dyn_cache.h]"]
+  node_lazyflags["LazyFlags<br/>[lazyflags.h]"]
+  node_paging["paging.cpp handlers<br/>[paging.cpp]"]
+end
+
+subgraph group_mem["Memory, paging &amp; interrupts"]
+  node_mem_readb["mem_readb&#40;&#41;<br/>[memory.cpp]"]
+  node_pic_run_queue["PIC_RunQueue&#40;&#41;<br/>[pic.cpp]"]
+end
+
+subgraph group_video["VGA lines to the render backend"]
+  node_vga_setup_drawing["VGA_SetupDrawing&#40;&#41;<br/>[vga_draw.cpp]"]
+  node_vga_drawline["VGA_DrawLine<br/>[vga_draw.cpp]"]
+  node_scaler_struct["struct Scaler<br/>[scalers.h]"]
+  node_render_drawline["RENDER_DrawLine<br/>[render.cpp]"]
+  node_opengl_renderer["class OpenGlRenderer"]
+  node_voodoo["Voodoo 3dfx card<br/>[voodoo.cpp]"]
+end
+
+subgraph group_audio["Mixer, resampler &amp; sound chips"]
+  node_audio_frame["struct AudioFrame<br/>[audio_frame.h]"]
+  node_mixer_channel["class MixerChannel<br/>[mixer.h]"]
+  node_mixer_device["MIXER_Init&#40;&#41;<br/>[mixer.cpp]"]
+  node_speex_resampler["speex_resampler_init&#40;&#41;<br/>[mixer.cpp]"]
+  node_compressor["class Compressor<br/>[compressor.cpp]"]
+  node_opl_chip["class OplChip<br/>[opl.h]"]
+end
+
+subgraph group_dosdev["DOS shell, file table &amp; drives"]
+  node_dos_shell["class DosShell<br/>[shell.h]"]
+  node_shell_cmds["shell_cmds map<br/>[shell_cmds.cpp]"]
+  node_dos_files["Files&#91;DOS_FILES&#93;<br/>[dos_files.cpp]"]
+  node_drive_manager["class DriveManager<br/>[drives.h]"]
+end
+
+node_main -->|"make_unique&lt;Config&gt;"| node_config_class
+node_main -->|"after logger setup"| node_dosbox_init
+node_config_class -->|"reads conf files"| node_parse_config_file
+node_parse_config_file -->|"fills sections"| node_section_prop
+node_section_prop -->|"owns properties"| node_property_class
+node_config_class -->|"AddSection / GetSection"| node_dosbox_init
+node_dosbox_init -->|"via DOSBOX_SetNormalLoop"| node_run_machine
+node_run_machine -->|"&#40;*loop&#41;&#40;&#41;"| node_normal_loop
+node_normal_loop -->|"each tick"| node_pic_run_queue
+node_normal_loop -->|"&#40;*cpudecoder&#41;&#40;&#41;"| node_cpudecoder
+node_cpudecoder -->|"core = normal"| node_core_normal
+node_cpudecoder -->|"cputype 386-prefetch / 486_prefetch"| node_core_prefetch
+node_cpudecoder -->|"core = dynamic"| node_core_dynrec
+node_core_prefetch -->|"LoadMb fills queue"| node_prefetch_buffer
+node_core_normal -->|"LoadMb / LoadMd"| node_mem_readb
+node_core_prefetch -->|"queue refill only"| node_mem_readb
+node_core_dynrec -->|"allocates CacheBlocks"| node_dyn_cache
+node_core_normal -->|"flags deferred"| node_lazyflags
+node_core_normal -->|"linear to physical"| node_paging
+node_mem_readb -->|"page handler lookup"| node_paging
+node_normal_loop -.->|"INT 10h / port writes"| node_vga_setup_drawing
+node_vga_setup_drawing -->|"selects line routine"| node_vga_drawline
+node_vga_drawline -->|"passes scanline"| node_render_drawline
+node_render_drawline -->|"line_handlers&#91;depth&#93;"| node_scaler_struct
+node_render_drawline -->|"texture upload on change"| node_opengl_renderer
+node_vga_setup_drawing -->|"companion device"| node_voodoo
+node_normal_loop -.->|"mix callback"| node_mixer_device
+node_mixer_device -->|"Mix&#40;&#41; per channel"| node_mixer_channel
+node_mixer_channel -->|"float stereo buffers"| node_audio_frame
+node_mixer_channel -->|"when rates differ"| node_speex_resampler
+node_mixer_channel -->|"optional dynamics"| node_compressor
+node_opl_chip -->|"generates frames"| node_mixer_channel
+node_normal_loop -.->|"INT 21h callback"| node_dos_shell
+node_dos_shell -->|"lookup_shell_cmd&#40;&#41;"| node_shell_cmds
+node_dos_shell -->|"DOS_Open / DOS_Read"| node_dos_files
+node_dos_files -->|"resolves drive letter"| node_drive_manager
+node_dos_shell -.->|"CONFIG command re-reads settings"| node_dosbox_init
+
+click node_main "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/main.cpp"
+click node_config_class "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/config/config.h"
+click node_parse_config_file "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/config/config.cpp"
+click node_property_class "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/config/setup.h"
+click node_section_prop "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/config/setup.h"
+click node_dosbox_init "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/dosbox.cpp"
+click node_normal_loop "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/dosbox.cpp"
+click node_run_machine "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/dosbox.cpp"
+click node_cpudecoder "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/cpu/cpu.h"
+click node_core_normal "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/cpu/core_normal.cpp"
+click node_core_prefetch "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/cpu/core_prefetch.cpp"
+click node_prefetch_buffer "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/cpu/core_prefetch.cpp"
+click node_core_dynrec "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/cpu/core_dynrec.cpp"
+click node_dyn_cache "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/cpu/dyn_cache.h"
+click node_lazyflags "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/cpu/lazyflags.h"
+click node_paging "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/cpu/paging.cpp"
+click node_mem_readb "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/hardware/memory.cpp"
+click node_pic_run_queue "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/hardware/pic.cpp"
+click node_vga_setup_drawing "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/hardware/video/vga_draw.cpp"
+click node_vga_drawline "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/hardware/video/vga_draw.cpp"
+click node_scaler_struct "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/gui/render/scaler/scalers.h"
+click node_render_drawline "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/gui/render/render.cpp"
+click node_opengl_renderer "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/gui/render/opengl_renderer.cpp"
+click node_voodoo "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/hardware/video/voodoo.cpp"
+click node_audio_frame "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/audio/audio_frame.h"
+click node_mixer_channel "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/audio/mixer.h"
+click node_mixer_device "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/audio/mixer.cpp"
+click node_speex_resampler "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/audio/mixer.cpp"
+click node_compressor "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/audio/compressor.cpp"
+click node_opl_chip "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/hardware/audio/opl.h"
+click node_dos_shell "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/shell/shell.h"
+click node_shell_cmds "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/shell/shell_cmds.cpp"
+click node_dos_files "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/dos/dos_files.cpp"
+click node_drive_manager "https://github.com/dosbox-staging/dosbox-staging/blob/main/src/dos/drives.h"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_main,node_config_class,node_parse_config_file,node_property_class,node_section_prop,node_dosbox_init,node_normal_loop,node_run_machine toneBlue
+class node_cpudecoder,node_core_normal,node_core_prefetch,node_prefetch_buffer,node_core_dynrec,node_dyn_cache,node_lazyflags,node_paging toneAmber
+class node_mem_readb,node_pic_run_queue toneMint
+class node_vga_setup_drawing,node_vga_drawline,node_scaler_struct,node_render_drawline,node_opengl_renderer,node_voodoo toneRose
+class node_audio_frame,node_mixer_channel,node_mixer_device,node_speex_resampler,node_compressor,node_opl_chip toneIndigo
+class node_dos_shell,node_shell_cmds,node_dos_files,node_drive_manager toneTeal
