@@ -1,0 +1,127 @@
+flowchart TD
+
+subgraph group_tcg["TCG translation and TB cache"]
+  node_cpu_exec["cpu_exec<br/>[cpu-exec.c]"]
+  node_tb_gen_code["tb_gen_code<br/>[translate-all.c]"]
+  node_tb_invalidate["tb_phys_invalidate<br/>[tb-maint.c]"]
+  node_tlb_fill["tlb_fill<br/>[cputlb.c]"]
+  node_translator_loop["translator_loop<br/>[translator.c]"]
+  node_tb_hash_func["tb_hash_func<br/>[tb-hash.h]"]
+  node_mttcg["mttcg"]
+end
+
+subgraph group_memory["Memory regions and flat views"]
+  node_memory_core["render_memory_region<br/>[memory.c]"]
+  node_physmem["flatview_translate<br/>[physmem.c]"]
+  node_render_pass["address_space_update_topology<br/>[memory.c]"]
+  node_mr_dispatch_read["memory_region_dispatch_read<br/>[memory.c]"]
+  node_translate_for_iotlb["address_space_translate_for_iotlb<br/>[physmem.c]"]
+end
+
+subgraph group_devices["Device model and buses"]
+  node_qdev["qdev_new<br/>[qdev.c]"]
+  node_sysbus["sysbus_mmio_map<br/>[sysbus.c]"]
+  node_machine_run_board_init["machine_run_board_init<br/>[machine.c]"]
+  node_pci_register_bar["pci_register_bar<br/>[pci.c]"]
+end
+
+subgraph group_virtio["Virtio queue transport"]
+  node_virtio_core["virtqueue_pop<br/>[virtio.c]"]
+  node_virtqueue_push["virtqueue_push<br/>[virtio.c]"]
+  node_virtio_queue_notify["virtio_queue_notify<br/>[virtio.c]"]
+  node_virtio_add_queue["virtio_add_queue<br/>[virtio.c]"]
+  node_virtio_blk_handle_output["virtio_blk_handle_output<br/>[virtio-blk.c]"]
+end
+
+subgraph group_block["Block layer and format drivers"]
+  node_blk_backend["blk_new<br/>[block-backend.c]"]
+  node_bdrv_io["bdrv_co_preadv_part<br/>[io.c]"]
+  node_bdrv_aligned_preadv["bdrv_aligned_preadv<br/>[io.c]"]
+  node_copy_on_read["bdrv_co_do_copy_on_readv<br/>[io.c]"]
+  node_graph_wrlock["bdrv_graph_wrlock<br/>[graph-lock.c]"]
+  node_qcow2_preadv["qcow2_co_preadv_part<br/>[qcow2.c]"]
+  node_block_copy["block_copy<br/>[block-copy.c]"]
+end
+
+subgraph group_runtime["Machine bring-up"]
+  node_qemu_init["qemu_init<br/>[vl.c]"]
+  node_qemu_init_vcpu["qemu_init_vcpu<br/>[cpus.c]"]
+end
+
+node_qemu_init -->|"spawns vCPU threads"| node_cpu_exec
+node_cpu_exec -->|"jump cache miss"| node_tb_gen_code
+node_tb_gen_code -->|"insert then track pages"| node_tb_invalidate
+node_tb_gen_code -->|"code needs address space"| node_tlb_fill
+node_tlb_fill -->|"translate faulting address"| node_physmem
+node_physmem -->|"flat view ranges"| node_memory_core
+node_sysbus -->|"register mmio region"| node_memory_core
+node_qdev -->|"realize on bus"| node_sysbus
+node_virtio_core -->|"exposed as device"| node_qdev
+node_virtio_core -->|"block request"| node_blk_backend
+node_blk_backend -->|"coroutine read"| node_bdrv_io
+node_bdrv_io -->|"guest buffer via dma"| node_memory_core
+node_tb_gen_code -->|"target decode"| node_translator_loop
+node_cpu_exec -->|"cache probe"| node_tb_hash_func
+node_mttcg -->|"thread per vCPU"| node_cpu_exec
+node_qemu_init -->|"board init"| node_machine_run_board_init
+node_qemu_init -->|"cpu threads"| node_qemu_init_vcpu
+node_machine_run_board_init -->|"create devices"| node_qdev
+node_pci_register_bar -->|"bar subregion"| node_sysbus
+node_render_pass -->|"incremental update"| node_memory_core
+node_physmem -->|"leaf mmio"| node_mr_dispatch_read
+node_tlb_fill -->|"section for tlb"| node_translate_for_iotlb
+node_virtio_add_queue -->|"registers handler"| node_virtio_queue_notify
+node_virtio_queue_notify -->|"dispatch"| node_virtio_blk_handle_output
+node_virtio_blk_handle_output -->|"pop descriptors"| node_virtio_core
+node_virtio_blk_handle_output -->|"complete"| node_virtqueue_push
+node_virtio_core -->|"release chain"| node_virtqueue_push
+node_bdrv_io -->|"alignment split"| node_bdrv_aligned_preadv
+node_bdrv_aligned_preadv -->|"unaligned tail"| node_copy_on_read
+node_bdrv_aligned_preadv -->|"driver entry"| node_qcow2_preadv
+node_graph_wrlock -->|"freeze graph"| node_bdrv_io
+node_block_copy -->|"chunk reads"| node_bdrv_io
+
+click node_qemu_init "https://github.com/qemu/qemu/blob/master/system/vl.c"
+click node_cpu_exec "https://github.com/qemu/qemu/blob/master/accel/tcg/cpu-exec.c"
+click node_tb_gen_code "https://github.com/qemu/qemu/blob/master/accel/tcg/translate-all.c"
+click node_tb_invalidate "https://github.com/qemu/qemu/blob/master/accel/tcg/tb-maint.c"
+click node_tlb_fill "https://github.com/qemu/qemu/blob/master/accel/tcg/cputlb.c"
+click node_memory_core "https://github.com/qemu/qemu/blob/master/system/memory.c"
+click node_physmem "https://github.com/qemu/qemu/blob/master/system/physmem.c"
+click node_qdev "https://github.com/qemu/qemu/blob/master/hw/core/qdev.c"
+click node_sysbus "https://github.com/qemu/qemu/blob/master/hw/core/sysbus.c"
+click node_virtio_core "https://github.com/qemu/qemu/blob/master/hw/virtio/virtio.c"
+click node_blk_backend "https://github.com/qemu/qemu/blob/master/block/block-backend.c"
+click node_bdrv_io "https://github.com/qemu/qemu/blob/master/block/io.c"
+click node_translator_loop "https://github.com/qemu/qemu/blob/master/accel/tcg/translator.c"
+click node_tb_hash_func "https://github.com/qemu/qemu/blob/master/accel/tcg/tb-hash.h"
+click node_mttcg "https://github.com/qemu/qemu/blob/master/accel/tcg/tcg-accel-ops-mttcg.c"
+click node_render_pass "https://github.com/qemu/qemu/blob/master/system/memory.c"
+click node_mr_dispatch_read "https://github.com/qemu/qemu/blob/master/system/memory.c"
+click node_translate_for_iotlb "https://github.com/qemu/qemu/blob/master/system/physmem.c"
+click node_machine_run_board_init "https://github.com/qemu/qemu/blob/master/hw/core/machine.c"
+click node_pci_register_bar "https://github.com/qemu/qemu/blob/master/hw/pci/pci.c"
+click node_virtqueue_push "https://github.com/qemu/qemu/blob/master/hw/virtio/virtio.c"
+click node_virtio_queue_notify "https://github.com/qemu/qemu/blob/master/hw/virtio/virtio.c"
+click node_virtio_add_queue "https://github.com/qemu/qemu/blob/master/hw/virtio/virtio.c"
+click node_virtio_blk_handle_output "https://github.com/qemu/qemu/blob/master/hw/block/virtio-blk.c"
+click node_bdrv_aligned_preadv "https://github.com/qemu/qemu/blob/master/block/io.c"
+click node_copy_on_read "https://github.com/qemu/qemu/blob/master/block/io.c"
+click node_graph_wrlock "https://github.com/qemu/qemu/blob/master/block/graph-lock.c"
+click node_qcow2_preadv "https://github.com/qemu/qemu/blob/master/block/qcow2.c"
+click node_block_copy "https://github.com/qemu/qemu/blob/master/block/block-copy.c"
+click node_qemu_init_vcpu "https://github.com/qemu/qemu/blob/master/system/cpus.c"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_cpu_exec,node_tb_gen_code,node_tb_invalidate,node_tlb_fill,node_translator_loop,node_tb_hash_func,node_mttcg toneBlue
+class node_memory_core,node_physmem,node_render_pass,node_mr_dispatch_read,node_translate_for_iotlb toneAmber
+class node_qdev,node_sysbus,node_machine_run_board_init,node_pci_register_bar toneMint
+class node_virtio_core,node_virtqueue_push,node_virtio_queue_notify,node_virtio_add_queue,node_virtio_blk_handle_output toneRose
+class node_blk_backend,node_bdrv_io,node_bdrv_aligned_preadv,node_copy_on_read,node_graph_wrlock,node_qcow2_preadv,node_block_copy toneIndigo
+class node_qemu_init,node_qemu_init_vcpu toneTeal
