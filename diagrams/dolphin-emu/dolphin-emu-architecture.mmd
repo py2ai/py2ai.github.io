@@ -1,0 +1,136 @@
+flowchart TD
+
+subgraph group_boot["Boot and BS2 emulation"]
+  node_boot_up["CBoot::BootUp&#40;&#41;<br/>[Boot.cpp]"]
+  node_bs2_gc["CBoot::EmulatedBS2_GC&#40;&#41;<br/>[Boot_BS2Emu.cpp]"]
+  node_bs2_wii["CBoot::EmulatedBS2_Wii&#40;&#41;<br/>[Boot_BS2Emu.cpp]"]
+  node_run_apploader["CBoot::RunApploader&#40;&#41;<br/>[Boot_BS2Emu.cpp]"]
+end
+
+subgraph group_cpu["Recompilers and code space"]
+  node_jit64_init["Jit64::Init&#40;&#41;<br/>[Jit.cpp]"]
+  node_jit64_write_exit["Jit64::WriteExit&#40;&#41;<br/>[Jit.cpp]"]
+  node_jit64_constants["RPPCSTATE, RMEM<br/>[Jit64Constants.h]"]
+  node_jitarm64_init["JitArm64::Init&#40;&#41;<br/>[Jit.cpp]"]
+  node_block_cache["JitBaseBlockCache<br/>[JitCache.h]"]
+  node_jit_block["struct JitBlock<br/>[JitCache.h]"]
+  node_dsp_emit_base["class DSPEmitter<br/>[DSPEmitterBase.h]"]
+end
+
+subgraph group_mem["Fastmem arena and BAT updates"]
+  node_init_fastmem["MemoryManager::InitFastmemArena&#40;&#41;<br/>[Memmap.cpp]"]
+  node_update_dbat["MemoryManager::UpdateDBATMappings&#40;&#41;<br/>[Memmap.cpp]"]
+  node_get_ptr_range["MemoryManager::GetPointerForRange&#40;&#41;<br/>[Memmap.cpp]"]
+end
+
+subgraph group_ios["Starlet IOS drivers"]
+  node_boot_ios["EmulationKernel::BootIOS&#40;&#41;<br/>[IOS.cpp]"]
+  node_add_devices["EmulationKernel::AddStaticDevices&#40;&#41;<br/>[IOS.cpp]"]
+  node_di_device["DIDevice<br/>[DI.cpp]"]
+end
+
+subgraph group_dsp["DSP HLE microcodes and the LLE core"]
+  node_dsphle_mail["DSPHLE::SendMailToDSP&#40;&#41;<br/>[DSPHLE.cpp]"]
+  node_dsphle_setucode["DSPHLE::SetUCode&#40;&#41;<br/>[DSPHLE.cpp]"]
+  node_ucode_factory["UCodeFactory&#40;&#41;<br/>[UCodes.cpp]"]
+  node_ax_pblist["AXUCode::ProcessPBList&#40;&#41;<br/>[AX.cpp]"]
+  node_ax_voice["ProcessVoice&#40;&#41;<br/>[AXVoice.h]"]
+  node_dsp_lle["DSPCore::RunCycles&#40;&#41;<br/>[DSPCore.cpp]"]
+end
+
+subgraph group_gx["GX decoding and shader selection"]
+  node_opcode_run["OpcodeDecoder::Run&#40;&#41;<br/>[OpcodeDecoding.h]"]
+  node_on_primitive["OnPrimitiveCommand&#40;&#41;<br/>[OpcodeDecoding.cpp]"]
+  node_cp_unknown["HandleUnknownOpcode&#40;&#41;"]
+  node_vertex_uid["GetVertexShaderUid&#40;&#41;"]
+  node_vs_code["GenerateVertexShaderCode&#40;&#41;"]
+  node_prog_compile["ProgramShaderCache::CompileSingleShader&#40;&#41;"]
+end
+
+subgraph group_state["Save state layout"]
+  node_state_save["State::Save&#40;&#41;<br/>[State.cpp]"]
+  node_state_dostate["State::DoState&#40;&#41;<br/>[State.cpp]"]
+  node_ext_header["struct StateExtendedBaseHeader<br/>[State.h]"]
+end
+
+node_boot_up -->|"GC disc"| node_bs2_gc
+node_boot_up -->|"Wii disc"| node_bs2_wii
+node_bs2_gc -->|"after register setup"| node_run_apploader
+node_bs2_wii -->|"after exception stubs"| node_run_apploader
+node_bs2_wii -->|"tmd.GetIOSId&#40;&#41;"| node_boot_ios
+node_bs2_wii -->|"DIVerify"| node_di_device
+node_boot_ios -->|"device table"| node_add_devices
+node_boot_up -.->|"memory before first fetch"| node_init_fastmem
+node_bs2_gc -->|"SetupBAT"| node_update_dbat
+node_run_apploader -.->|"apploader runs compiled"| node_jit64_init
+node_jit64_init -->|"blocks.Init&#40;&#41;"| node_block_cache
+node_jit64_init -->|"register discipline"| node_jit64_constants
+node_jit64_init -->|"exit emitters"| node_jit64_write_exit
+node_jit64_write_exit -->|"link records"| node_block_cache
+node_block_cache -->|"owns"| node_jit_block
+node_jitarm64_init -->|"same lookup contract"| node_block_cache
+node_jit64_init -->|"InitFastmemArena"| node_init_fastmem
+node_init_fastmem -->|"arena bounds"| node_get_ptr_range
+node_update_dbat -->|"rebuilt mappings"| node_get_ptr_range
+node_get_ptr_range -->|"display list pointer"| node_opcode_run
+node_dsphle_mail -->|"CRC in the mailbox"| node_dsphle_setucode
+node_dsphle_setucode -->|"constructs"| node_ucode_factory
+node_ucode_factory -->|"AX and AXWii cases"| node_ax_pblist
+node_ax_pblist -->|"per voice"| node_ax_voice
+node_dsp_emit_base -->|"optional recompiler"| node_dsp_lle
+node_opcode_run -->|"callback"| node_on_primitive
+node_opcode_run -->|"unhandled byte"| node_cp_unknown
+node_on_primitive -->|"vat change"| node_vertex_uid
+node_vertex_uid -->|"UID to source"| node_vs_code
+node_vs_code -->|"compiled on demand"| node_prog_compile
+node_state_save -->|"serialise"| node_state_dostate
+node_state_dostate -->|"write layout"| node_ext_header
+node_state_save -.->|"cache cleared"| node_block_cache
+node_state_dostate -.->|"MEM1 and MEM2 must match"| node_init_fastmem
+
+click node_boot_up "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/Boot/Boot.cpp"
+click node_bs2_gc "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/Boot/Boot_BS2Emu.cpp"
+click node_bs2_wii "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/Boot/Boot_BS2Emu.cpp"
+click node_run_apploader "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/Boot/Boot_BS2Emu.cpp"
+click node_jit64_init "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/PowerPC/Jit64/Jit.cpp"
+click node_jit64_write_exit "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/PowerPC/Jit64/Jit.cpp"
+click node_jit64_constants "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/PowerPC/Jit64Common/Jit64Constants.h"
+click node_jitarm64_init "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/PowerPC/JitArm64/Jit.cpp"
+click node_block_cache "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/PowerPC/JitCommon/JitCache.h"
+click node_jit_block "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/PowerPC/JitCommon/JitCache.h"
+click node_dsp_emit_base "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/DSP/Jit/DSPEmitterBase.h"
+click node_init_fastmem "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/HW/Memmap.cpp"
+click node_update_dbat "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/HW/Memmap.cpp"
+click node_get_ptr_range "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/HW/Memmap.cpp"
+click node_boot_ios "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/IOS/IOS.cpp"
+click node_add_devices "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/IOS/IOS.cpp"
+click node_di_device "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/IOS/DI/DI.cpp"
+click node_dsphle_mail "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/HW/DSPHLE/DSPHLE.cpp"
+click node_dsphle_setucode "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/HW/DSPHLE/DSPHLE.cpp"
+click node_ucode_factory "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/HW/DSPHLE/UCodes/UCodes.cpp"
+click node_ax_pblist "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/HW/DSPHLE/UCodes/AX.cpp"
+click node_ax_voice "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/HW/DSPHLE/UCodes/AXVoice.h"
+click node_dsp_lle "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/DSP/DSPCore.cpp"
+click node_opcode_run "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/VideoCommon/OpcodeDecoding.h"
+click node_on_primitive "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/VideoCommon/OpcodeDecoding.cpp"
+click node_cp_unknown "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/VideoCommon/CommandProcessor.cpp"
+click node_vertex_uid "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/VideoCommon/VertexShaderGen.cpp"
+click node_vs_code "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/VideoCommon/VertexShaderGen.cpp"
+click node_prog_compile "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/VideoBackends/OGL/ProgramShaderCache.cpp"
+click node_state_save "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/State.cpp"
+click node_state_dostate "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/State.cpp"
+click node_ext_header "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/State.h"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_boot_up,node_bs2_gc,node_bs2_wii,node_run_apploader,node_state_save,node_state_dostate,node_ext_header toneBlue
+class node_jit64_init,node_jit64_write_exit,node_jit64_constants,node_jitarm64_init,node_block_cache,node_jit_block,node_dsp_emit_base toneAmber
+class node_init_fastmem,node_update_dbat,node_get_ptr_range toneMint
+class node_boot_ios,node_add_devices,node_di_device toneRose
+class node_dsphle_mail,node_dsphle_setucode,node_ucode_factory,node_ax_pblist,node_ax_voice,node_dsp_lle toneIndigo
+class node_opcode_run,node_on_primitive,node_cp_unknown,node_vertex_uid,node_vs_code,node_prog_compile toneTeal
