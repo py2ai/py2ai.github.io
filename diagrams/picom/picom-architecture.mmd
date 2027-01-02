@@ -1,0 +1,146 @@
+flowchart TD
+
+subgraph group_g_loop["Session &amp; Event Loop"]
+  node_session["struct session<br/>[common.h]"]
+  node_ev_handle["ev_handle&#40;&#41;<br/>[event.c]"]
+  node_ev_damage["ev_damage_notify&#40;&#41;<br/>[event.c]"]
+  node_queue_redraw["queue_redraw&#40;&#41;<br/>[picom.c]"]
+  node_schedule_render["schedule_render&#40;&#41;<br/>[picom.c]"]
+  node_x_conn["struct x_connection<br/>[x.h]"]
+end
+
+subgraph group_g_wm["Window Model &amp; Rules"]
+  node_win["struct win<br/>[win.h]"]
+  node_wm_tree["wm_tree_node<br/>[wm_internal.h]"]
+  node_c2_parse["c2_parse&#40;&#41;<br/>[c2.c]"]
+  node_win_rules["win_calc_opacity_target&#40;&#41;<br/>[win.c]"]
+  node_options["struct options<br/>[config.h]"]
+end
+
+subgraph group_g_plan["Render Planning"]
+  node_layout_mgr["layout_manager<br/>[layout.c]"]
+  node_cmd_builder["struct command_builder<br/>[command_builder.c]"]
+  node_damage_cmp["layout_manager_damage&#40;&#41;<br/>[damage.c]"]
+  node_cull["commands_cull_with_damage&#40;&#41;<br/>[damage.c]"]
+  node_renderer_render["renderer_render&#40;&#41;<br/>[renderer.c]"]
+  node_region["region_t helpers<br/>[region.h]"]
+end
+
+subgraph group_g_iface["Backend Interface"]
+  node_be_ops["struct backend_operations<br/>[backend.h]"]
+  node_be_registry["backend_register&#40;&#41;<br/>[backend.c]"]
+  node_be_execute["backend_execute&#40;&#41;<br/>[backend.c]"]
+end
+
+subgraph group_g_x11["XRender Painter"]
+  node_xr_init["xrender_init&#40;&#41;<br/>[xrender.c]"]
+  node_xr_blit["xrender_blit&#40;&#41;<br/>[xrender.c]"]
+  node_xr_blur["xrender_blur&#40;&#41;<br/>[xrender.c]"]
+  node_xr_present["xrender_present&#40;&#41;<br/>[xrender.c]"]
+end
+
+subgraph group_g_gl["GL Painters"]
+  node_glx_init["glx_init&#40;&#41;<br/>[glx.c]"]
+  node_glx_present["glx_present&#40;&#41;<br/>[glx.c]"]
+  node_gl_blit["gl_blit&#40;&#41;<br/>[gl_common.c]"]
+  node_gl_blur["gl_blur&#40;&#41;<br/>[blur.c]"]
+  node_egl_init["egl_init&#40;&#41;<br/>[egl.c]"]
+end
+
+subgraph group_g_pace["Vblank &amp; Pacing"]
+  node_vblank_new["vblank_scheduler_new&#40;&#41;<br/>[vblank.c]"]
+  node_present_sched["present_vblank_scheduler<br/>[vblank.c]"]
+  node_sgi_sched["sgi_video_sync_vblank_scheduler<br/>[vblank.c]"]
+  node_render_stats["render_statistics_get_budget&#40;&#41;<br/>[statistics.c]"]
+end
+
+node_session -->|"ev_prepare"| node_ev_handle
+node_session -->|"owns"| node_x_conn
+node_ev_handle -->|"XCB_DAMAGE_NOTIFY"| node_ev_damage
+node_ev_damage -->|"flag"| node_queue_redraw
+node_ev_handle -->|"configure"| node_win
+node_ev_handle -->|"reparent / create"| node_wm_tree
+node_wm_tree -->|"toplevel swap"| node_win
+node_options -->|"match strings"| node_c2_parse
+node_c2_parse -->|"condition tree"| node_win_rules
+node_win_rules -->|"opacity, shadow"| node_win
+node_win -->|"layer commands"| node_cmd_builder
+node_queue_redraw -->|"render_queued"| node_schedule_render
+node_schedule_render -->|"budget"| node_render_stats
+node_schedule_render -->|"draw_timer"| node_session
+node_schedule_render -->|"reschedule"| node_vblank_new
+node_renderer_render -->|"current layout"| node_layout_mgr
+node_layout_mgr -->|"age lookup"| node_damage_cmp
+node_damage_cmp -->|"region ops"| node_region
+node_damage_cmp -->|"damage region"| node_renderer_render
+node_renderer_render -->|"culled masks"| node_cull
+node_cull -->|"narrow masks"| node_cmd_builder
+node_renderer_render -->|"commands"| node_be_execute
+node_be_execute -->|"vtable call"| node_be_ops
+node_be_registry -->|"registers"| node_be_ops
+node_be_ops -->|"init"| node_xr_init
+node_be_ops -->|"init"| node_glx_init
+node_be_ops -->|"init"| node_egl_init
+node_xr_init -->|"back&#91;2&#93;"| node_xr_present
+node_xr_init -->|"pictures"| node_xr_blit
+node_xr_init -->|"pictures"| node_xr_blur
+node_glx_init -->|"textures"| node_gl_blit
+node_glx_init -->|"textures"| node_gl_blur
+node_glx_init -->|"drawable"| node_glx_present
+node_xr_present -->|"MSC"| node_present_sched
+node_glx_present -->|"video sync"| node_sgi_sched
+node_vblank_new -->|"type select"| node_present_sched
+node_vblank_new -->|"type select"| node_sgi_sched
+node_present_sched -->|"last_msc"| node_session
+node_sgi_sched -->|"last_msc"| node_session
+node_x_conn -->|"present_select_input"| node_present_sched
+node_layout_mgr -->|"layers"| node_cmd_builder
+node_win -->|"win_image"| node_renderer_render
+
+click node_session "https://github.com/yshui/picom/blob/next/src/common.h"
+click node_ev_handle "https://github.com/yshui/picom/blob/next/src/event.c"
+click node_ev_damage "https://github.com/yshui/picom/blob/next/src/event.c"
+click node_queue_redraw "https://github.com/yshui/picom/blob/next/src/picom.c"
+click node_schedule_render "https://github.com/yshui/picom/blob/next/src/picom.c"
+click node_x_conn "https://github.com/yshui/picom/blob/next/src/x.h"
+click node_win "https://github.com/yshui/picom/blob/next/src/wm/win.h"
+click node_wm_tree "https://github.com/yshui/picom/blob/next/src/wm/wm_internal.h"
+click node_c2_parse "https://github.com/yshui/picom/blob/next/src/c2.c"
+click node_win_rules "https://github.com/yshui/picom/blob/next/src/wm/win.c"
+click node_options "https://github.com/yshui/picom/blob/next/src/config.h"
+click node_layout_mgr "https://github.com/yshui/picom/blob/next/src/renderer/layout.c"
+click node_cmd_builder "https://github.com/yshui/picom/blob/next/src/renderer/command_builder.c"
+click node_damage_cmp "https://github.com/yshui/picom/blob/next/src/renderer/damage.c"
+click node_cull "https://github.com/yshui/picom/blob/next/src/renderer/damage.c"
+click node_renderer_render "https://github.com/yshui/picom/blob/next/src/renderer/renderer.c"
+click node_region "https://github.com/yshui/picom/blob/next/src/region.h"
+click node_be_ops "https://github.com/yshui/picom/blob/next/include/picom/backend.h"
+click node_be_registry "https://github.com/yshui/picom/blob/next/src/backend/backend.c"
+click node_be_execute "https://github.com/yshui/picom/blob/next/src/backend/backend.c"
+click node_xr_init "https://github.com/yshui/picom/blob/next/src/backend/xrender/xrender.c"
+click node_xr_blit "https://github.com/yshui/picom/blob/next/src/backend/xrender/xrender.c"
+click node_xr_blur "https://github.com/yshui/picom/blob/next/src/backend/xrender/xrender.c"
+click node_xr_present "https://github.com/yshui/picom/blob/next/src/backend/xrender/xrender.c"
+click node_glx_init "https://github.com/yshui/picom/blob/next/src/backend/gl/glx.c"
+click node_glx_present "https://github.com/yshui/picom/blob/next/src/backend/gl/glx.c"
+click node_gl_blit "https://github.com/yshui/picom/blob/next/src/backend/gl/gl_common.c"
+click node_gl_blur "https://github.com/yshui/picom/blob/next/src/backend/gl/blur.c"
+click node_egl_init "https://github.com/yshui/picom/blob/next/src/backend/gl/egl.c"
+click node_vblank_new "https://github.com/yshui/picom/blob/next/src/vblank.c"
+click node_present_sched "https://github.com/yshui/picom/blob/next/src/vblank.c"
+click node_sgi_sched "https://github.com/yshui/picom/blob/next/src/vblank.c"
+click node_render_stats "https://github.com/yshui/picom/blob/next/src/utils/statistics.c"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_session,node_ev_handle,node_ev_damage,node_queue_redraw,node_schedule_render,node_x_conn,node_vblank_new,node_present_sched,node_sgi_sched,node_render_stats toneBlue
+class node_win,node_wm_tree,node_c2_parse,node_win_rules,node_options toneAmber
+class node_layout_mgr,node_cmd_builder,node_damage_cmp,node_cull,node_renderer_render,node_region toneMint
+class node_be_ops,node_be_registry,node_be_execute toneRose
+class node_xr_init,node_xr_blit,node_xr_blur,node_xr_present toneIndigo
+class node_glx_init,node_glx_present,node_gl_blit,node_gl_blur,node_egl_init toneTeal
