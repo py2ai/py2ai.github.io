@@ -1,0 +1,137 @@
+flowchart TD
+
+subgraph group_boot["Startup and Lifecycle"]
+  node_main_entry["main&#40;&#41;<br/>[main.c]"]
+  node_server_init_fn["server_init&#40;&#41;<br/>[server.c]"]
+  node_server_start_fn["server_start&#40;&#41;<br/>[server.c]"]
+  node_server_finish_fn["server_finish&#40;&#41;<br/>[server.c]"]
+  node_server_state["struct server<br/>[labwc.h]"]
+  node_reload_config["reload_config_and_theme&#40;&#41;<br/>[server.c]"]
+end
+
+subgraph group_conf["rc.xml Compatibility Layer"]
+  node_rcxml_read_fn["rcxml_read&#40;&#41;<br/>[rcxml.c]"]
+  node_rcxml_entry["entry&#40;&#41;<br/>[rcxml.c]"]
+  node_rcxml_post["post_processing&#40;&#41;<br/>[rcxml.c]"]
+  node_keybind_create_fn["keybind_create&#40;&#41;<br/>[keybind.c]"]
+  node_keybind_update["keybind_update_keycodes&#40;&#41;<br/>[keybind.c]"]
+  node_mousebind_create_fn["mousebind_create&#40;&#41;<br/>[mousebind.c]"]
+end
+
+subgraph group_theme["Themes and Titlebar Rendering"]
+  node_theme_init_fn["theme_init&#40;&#41;<br/>[theme.c]"]
+  node_theme_entry["entry&#40;&#41;<br/>[theme.c]"]
+  node_theme_read_fn["theme_read&#40;&#41;<br/>[theme.c]"]
+  node_theme_builtin_fn["theme_builtin&#40;&#41;<br/>[theme.c]"]
+  node_theme_shadows["create_shadows&#40;&#41;<br/>[theme.c]"]
+end
+
+subgraph group_ssd["Server-Side Decoration Geometry"]
+  node_ssd_create_fn["ssd_create&#40;&#41;<br/>[ssd.c]"]
+  node_ssd_thickness_fn["ssd_thickness&#40;&#41;<br/>[ssd.c]"]
+  node_ssd_max_extents_fn["ssd_max_extents&#40;&#41;<br/>[ssd.c]"]
+  node_ssd_titlebar_create_fn["ssd_titlebar_create&#40;&#41;<br/>[ssd-titlebar.c]"]
+  node_ssd_extents_update["ssd_extents_update&#40;&#41;<br/>[ssd-extents.c]"]
+end
+
+subgraph group_shells["Shells and Surfaces"]
+  node_xdg_new_toplevel["handle_new_xdg_toplevel&#40;&#41;<br/>[xdg.c]"]
+  node_xwl_associate["handle_associate&#40;&#41;<br/>[xwayland.c]"]
+  node_layers_arrange["layers_arrange&#40;&#41;<br/>[layers.c]"]
+end
+
+subgraph group_deco["Decoration Arbitration"]
+  node_xdg_deco_req["xdg_toplevel_decoration&#40;&#41;<br/>[xdg-deco.c]"]
+  node_kde_deco_mode["handle_mode&#40;&#41;<br/>[kde-deco.c]"]
+  node_xwl_want_deco["want_deco&#40;&#41;<br/>[xwayland.c]"]
+end
+
+subgraph group_model["View Model, Rules and Actions"]
+  node_view_set_decorations["view_set_decorations&#40;&#41;<br/>[view.c]"]
+  node_window_rules_get["window_rules_get_property&#40;&#41;<br/>[window-rules.c]"]
+  node_actions_run_fn["actions_run&#40;&#41;<br/>[action.c]"]
+  node_menu_parse["parse_xml&#40;&#41;<br/>[menu.c]"]
+end
+
+node_main_entry -->|"before any display"| node_rcxml_read_fn
+node_main_entry -->|"server_init"| node_server_init_fn
+node_main_entry -->|"after server_start"| node_theme_init_fn
+node_server_init_fn -->|"socket then backend"| node_server_start_fn
+node_server_init_fn -->|"zeroed singleton"| node_server_state
+node_server_finish_fn -->|"reverse teardown"| node_server_state
+node_reload_config -->|"rcxml_finish then read"| node_rcxml_read_fn
+node_reload_config -->|"theme re-read"| node_theme_init_fn
+node_rcxml_read_fn -->|"traverse per node"| node_rcxml_entry
+node_rcxml_entry -->|"keybind.keyboard"| node_keybind_create_fn
+node_rcxml_entry -->|"context.mouse"| node_mousebind_create_fn
+node_rcxml_post -->|"after validate"| node_keybind_update
+node_rcxml_read_fn -->|"always runs"| node_rcxml_post
+node_theme_init_fn -->|"defaults first"| node_theme_builtin_fn
+node_theme_init_fn -->|"themerc chain"| node_theme_read_fn
+node_theme_read_fn -->|"key: value line"| node_theme_entry
+node_theme_init_fn -->|"rasterise once"| node_theme_shadows
+node_theme_shadows -->|"shadow buffers"| node_ssd_create_fn
+node_ssd_create_fn -->|"scene subtree"| node_ssd_titlebar_create_fn
+node_ssd_create_fn -->|"resize grips"| node_ssd_extents_update
+node_ssd_thickness_fn -->|"border reused"| node_ssd_max_extents_fn
+node_ssd_titlebar_create_fn -->|"titlebar height"| node_ssd_thickness_fn
+node_xdg_new_toplevel -->|"ssd mode set"| node_view_set_decorations
+node_xdg_new_toplevel -->|"deco manager"| node_xdg_deco_req
+node_xdg_new_toplevel -->|"rules on map"| node_window_rules_get
+node_xwl_associate -->|"rules on associate"| node_window_rules_get
+node_xwl_associate -->|"deco decision"| node_xwl_want_deco
+node_xwl_want_deco -->|"LAB_SSD_MODE_FULL"| node_view_set_decorations
+node_kde_deco_mode -->|"kde override"| node_view_set_decorations
+node_view_set_decorations -->|"enable decorations"| node_ssd_create_fn
+node_layers_arrange -->|"usable area check"| node_ssd_max_extents_fn
+node_keybind_update -->|"chord matched"| node_actions_run_fn
+node_actions_run_fn -->|"ShowMenu action"| node_menu_parse
+node_actions_run_fn -->|"ToggleDecorations"| node_view_set_decorations
+node_actions_run_fn -->|"focused view lookup"| node_server_state
+
+click node_main_entry "https://github.com/labwc/labwc/blob/master/src/main.c"
+click node_server_init_fn "https://github.com/labwc/labwc/blob/master/src/server.c"
+click node_server_start_fn "https://github.com/labwc/labwc/blob/master/src/server.c"
+click node_server_finish_fn "https://github.com/labwc/labwc/blob/master/src/server.c"
+click node_server_state "https://github.com/labwc/labwc/blob/master/include/labwc.h"
+click node_reload_config "https://github.com/labwc/labwc/blob/master/src/server.c"
+click node_rcxml_read_fn "https://github.com/labwc/labwc/blob/master/src/config/rcxml.c"
+click node_rcxml_entry "https://github.com/labwc/labwc/blob/master/src/config/rcxml.c"
+click node_rcxml_post "https://github.com/labwc/labwc/blob/master/src/config/rcxml.c"
+click node_keybind_create_fn "https://github.com/labwc/labwc/blob/master/src/config/keybind.c"
+click node_keybind_update "https://github.com/labwc/labwc/blob/master/src/config/keybind.c"
+click node_mousebind_create_fn "https://github.com/labwc/labwc/blob/master/src/config/mousebind.c"
+click node_theme_init_fn "https://github.com/labwc/labwc/blob/master/src/theme.c"
+click node_theme_entry "https://github.com/labwc/labwc/blob/master/src/theme.c"
+click node_theme_read_fn "https://github.com/labwc/labwc/blob/master/src/theme.c"
+click node_theme_builtin_fn "https://github.com/labwc/labwc/blob/master/src/theme.c"
+click node_theme_shadows "https://github.com/labwc/labwc/blob/master/src/theme.c"
+click node_ssd_create_fn "https://github.com/labwc/labwc/blob/master/src/ssd/ssd.c"
+click node_ssd_thickness_fn "https://github.com/labwc/labwc/blob/master/src/ssd/ssd.c"
+click node_ssd_max_extents_fn "https://github.com/labwc/labwc/blob/master/src/ssd/ssd.c"
+click node_ssd_titlebar_create_fn "https://github.com/labwc/labwc/blob/master/src/ssd/ssd-titlebar.c"
+click node_ssd_extents_update "https://github.com/labwc/labwc/blob/master/src/ssd/ssd-extents.c"
+click node_xdg_new_toplevel "https://github.com/labwc/labwc/blob/master/src/xdg.c"
+click node_xwl_associate "https://github.com/labwc/labwc/blob/master/src/xwayland.c"
+click node_layers_arrange "https://github.com/labwc/labwc/blob/master/src/layers.c"
+click node_xdg_deco_req "https://github.com/labwc/labwc/blob/master/src/decorations/xdg-deco.c"
+click node_kde_deco_mode "https://github.com/labwc/labwc/blob/master/src/decorations/kde-deco.c"
+click node_xwl_want_deco "https://github.com/labwc/labwc/blob/master/src/xwayland.c"
+click node_view_set_decorations "https://github.com/labwc/labwc/blob/master/src/view.c"
+click node_window_rules_get "https://github.com/labwc/labwc/blob/master/src/window-rules.c"
+click node_actions_run_fn "https://github.com/labwc/labwc/blob/master/src/action.c"
+click node_menu_parse "https://github.com/labwc/labwc/blob/master/src/menu/menu.c"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_main_entry,node_server_init_fn,node_server_start_fn,node_server_finish_fn,node_server_state,node_reload_config,node_view_set_decorations,node_window_rules_get,node_actions_run_fn,node_menu_parse toneBlue
+class node_rcxml_read_fn,node_rcxml_entry,node_rcxml_post,node_keybind_create_fn,node_keybind_update,node_mousebind_create_fn toneAmber
+class node_theme_init_fn,node_theme_entry,node_theme_read_fn,node_theme_builtin_fn,node_theme_shadows toneMint
+class node_ssd_create_fn,node_ssd_thickness_fn,node_ssd_max_extents_fn,node_ssd_titlebar_create_fn,node_ssd_extents_update toneRose
+class node_xdg_new_toplevel,node_xwl_associate,node_layers_arrange toneIndigo
+class node_xdg_deco_req,node_kde_deco_mode,node_xwl_want_deco toneTeal
