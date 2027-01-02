@@ -1,0 +1,143 @@
+flowchart TD
+
+subgraph group_boot["Startup and Session"]
+  node_sway_main["main&#40;&#41;<br/>[main.c]"]
+  node_server_init["server_init&#40;&#41;<br/>[server.c]"]
+  node_detect_proprietary["detect_proprietary&#40;&#41;<br/>[server.c]"]
+  node_server_run["server_run&#40;&#41;<br/>[server.c]"]
+end
+
+subgraph group_tree["Tree Model"]
+  node_node_set_dirty["node_set_dirty&#40;&#41;<br/>[node.c]"]
+  node_container_build_representation["container_build_representation&#40;&#41;<br/>[container.c]"]
+  node_container_split["container_split&#40;&#41;<br/>[container.c]"]
+  node_container_squash["container_squash&#40;&#41;<br/>[container.c]"]
+  node_workspace_update_representation["workspace_update_representation&#40;&#41;<br/>[workspace.c]"]
+end
+
+subgraph group_commit["Transaction Machinery"]
+  node_transaction_commit_dirty["transaction_commit_dirty&#40;&#41;<br/>[transaction.c]"]
+  node_transaction_commit["transaction_commit&#40;&#41;<br/>[transaction.c]"]
+  node_should_configure["should_configure&#40;&#41;<br/>[transaction.c]"]
+  node_handle_timeout["handle_timeout&#40;&#41;<br/>[transaction.c]"]
+  node_transaction_progress["transaction_progress&#40;&#41;<br/>[transaction.c]"]
+  node_transaction_apply["transaction_apply&#40;&#41;<br/>[transaction.c]"]
+  node_view_configure["view_configure&#40;&#41;<br/>[view.c]"]
+end
+
+subgraph group_layout["Layout Math"]
+  node_apply_horiz_layout["apply_horiz_layout&#40;&#41;<br/>[arrange.c]"]
+  node_apply_vert_layout["apply_vert_layout&#40;&#41;<br/>[arrange.c]"]
+  node_arrange_root["arrange_root&#40;&#41;<br/>[arrange.c]"]
+end
+
+subgraph group_input["Seats and Inputs"]
+  node_seat_set_focus["seat_set_focus&#40;&#41;<br/>[seat.c]"]
+  node_seatop_begin_default["seatop_begin_default&#40;&#41;<br/>[seatop_default.c]"]
+  node_seatop_end["seatop_end&#40;&#41;<br/>[seat.c]"]
+  node_handle_key_event["handle_key_event&#40;&#41;<br/>[keyboard.c]"]
+  node_handle_new_input["handle_new_input&#40;&#41;<br/>[input-manager.c]"]
+end
+
+subgraph group_shell["Protocol Surfaces"]
+  node_arrange_layers["arrange_layers&#40;&#41;<br/>[layer_shell.c]"]
+  node_handle_layer_shell_surface["handle_layer_shell_surface&#40;&#41;<br/>[layer_shell.c]"]
+end
+
+subgraph group_control["Command and IPC Control"]
+  node_handlers_table["handlers&#91;&#93;<br/>[commands.c]"]
+  node_find_handler["find_handler&#40;&#41;<br/>[commands.c]"]
+  node_read_config["read_config&#40;&#41;<br/>[config.c]"]
+  node_ipc_event_window["ipc_event_window&#40;&#41;<br/>[ipc-server.c]"]
+end
+
+subgraph group_bar["swaybar Status Feed"]
+  node_i3bar_handle_readable["i3bar_handle_readable&#40;&#41;<br/>[i3bar.c]"]
+  node_status_handle_readable["status_handle_readable&#40;&#41;<br/>[status_line.c]"]
+end
+
+node_sway_main -->|"one-time setup"| node_server_init
+node_server_init -->|"backend attach"| node_detect_proprietary
+node_server_init -->|"success path"| node_server_run
+node_server_init -->|"config already loaded"| node_handlers_table
+node_server_init -->|"new_input listener"| node_handle_new_input
+node_server_init -->|"new_surface listener"| node_handle_layer_shell_surface
+node_server_init -->|"reload path"| node_read_config
+node_handle_new_input -->|"default seat focus"| node_seat_set_focus
+node_read_config -->|"one keyword per line"| node_find_handler
+node_find_handler -->|"bsearch lookup"| node_handlers_table
+node_find_handler -->|"cmd_split / cmd_splith"| node_container_split
+node_find_handler -->|"cmd_focus / cmd_move"| node_seat_set_focus
+node_handle_key_event -->|"seat_execute_command"| node_find_handler
+node_handle_key_event -->|"binding context node"| node_seat_set_focus
+node_seat_set_focus -->|"idle pointer mode"| node_seatop_begin_default
+node_seatop_begin_default -->|"teardown on drag end"| node_seatop_end
+node_container_split -->|"layout label rebuilt"| node_container_build_representation
+node_container_build_representation -->|"propagates to workspace"| node_workspace_update_representation
+node_container_split -->|"cleanup after detach"| node_container_squash
+node_container_build_representation -->|"title text changed"| node_node_set_dirty
+node_apply_horiz_layout -->|"pending width assigned"| node_node_set_dirty
+node_apply_vert_layout -->|"pending height assigned"| node_node_set_dirty
+node_arrange_root -->|"L_HORIZ children"| node_apply_horiz_layout
+node_arrange_root -->|"L_VERT children"| node_apply_vert_layout
+node_node_set_dirty -->|"dirty_nodes drained"| node_transaction_commit_dirty
+node_transaction_commit_dirty -->|"commit_pending"| node_transaction_commit
+node_transaction_commit -->|"per instruction"| node_should_configure
+node_should_configure -->|"real size change"| node_view_configure
+node_transaction_commit -->|"txn_timeout_ms timer"| node_handle_timeout
+node_handle_timeout -->|"waiting forced to 0"| node_transaction_progress
+node_transaction_progress -->|"num_waiting == 0"| node_transaction_apply
+node_transaction_apply -->|"layout applied"| node_arrange_root
+node_transaction_apply -->|"final names"| node_workspace_update_representation
+node_arrange_layers -->|"usable_area changed"| node_arrange_root
+node_ipc_event_window -->|"representation field"| node_container_build_representation
+node_i3bar_handle_readable -->|"protocol already chosen"| node_status_handle_readable
+node_status_handle_readable -->|"header version 1"| node_i3bar_handle_readable
+node_i3bar_handle_readable -->|"click events to bar"| node_ipc_event_window
+
+click node_sway_main "https://github.com/swaywm/sway/blob/master/sway/main.c"
+click node_server_init "https://github.com/swaywm/sway/blob/master/sway/server.c"
+click node_detect_proprietary "https://github.com/swaywm/sway/blob/master/sway/server.c"
+click node_server_run "https://github.com/swaywm/sway/blob/master/sway/server.c"
+click node_node_set_dirty "https://github.com/swaywm/sway/blob/master/sway/tree/node.c"
+click node_container_build_representation "https://github.com/swaywm/sway/blob/master/sway/tree/container.c"
+click node_container_split "https://github.com/swaywm/sway/blob/master/sway/tree/container.c"
+click node_container_squash "https://github.com/swaywm/sway/blob/master/sway/tree/container.c"
+click node_workspace_update_representation "https://github.com/swaywm/sway/blob/master/sway/tree/workspace.c"
+click node_transaction_commit_dirty "https://github.com/swaywm/sway/blob/master/sway/desktop/transaction.c"
+click node_transaction_commit "https://github.com/swaywm/sway/blob/master/sway/desktop/transaction.c"
+click node_should_configure "https://github.com/swaywm/sway/blob/master/sway/desktop/transaction.c"
+click node_handle_timeout "https://github.com/swaywm/sway/blob/master/sway/desktop/transaction.c"
+click node_transaction_progress "https://github.com/swaywm/sway/blob/master/sway/desktop/transaction.c"
+click node_transaction_apply "https://github.com/swaywm/sway/blob/master/sway/desktop/transaction.c"
+click node_view_configure "https://github.com/swaywm/sway/blob/master/sway/tree/view.c"
+click node_apply_horiz_layout "https://github.com/swaywm/sway/blob/master/sway/tree/arrange.c"
+click node_apply_vert_layout "https://github.com/swaywm/sway/blob/master/sway/tree/arrange.c"
+click node_arrange_root "https://github.com/swaywm/sway/blob/master/sway/tree/arrange.c"
+click node_seat_set_focus "https://github.com/swaywm/sway/blob/master/sway/input/seat.c"
+click node_seatop_begin_default "https://github.com/swaywm/sway/blob/master/sway/input/seatop_default.c"
+click node_seatop_end "https://github.com/swaywm/sway/blob/master/sway/input/seat.c"
+click node_handle_key_event "https://github.com/swaywm/sway/blob/master/sway/input/keyboard.c"
+click node_handle_new_input "https://github.com/swaywm/sway/blob/master/sway/input/input-manager.c"
+click node_arrange_layers "https://github.com/swaywm/sway/blob/master/sway/desktop/layer_shell.c"
+click node_handle_layer_shell_surface "https://github.com/swaywm/sway/blob/master/sway/desktop/layer_shell.c"
+click node_handlers_table "https://github.com/swaywm/sway/blob/master/sway/commands.c"
+click node_find_handler "https://github.com/swaywm/sway/blob/master/sway/commands.c"
+click node_read_config "https://github.com/swaywm/sway/blob/master/sway/config.c"
+click node_ipc_event_window "https://github.com/swaywm/sway/blob/master/sway/ipc-server.c"
+click node_i3bar_handle_readable "https://github.com/swaywm/sway/blob/master/swaybar/i3bar.c"
+click node_status_handle_readable "https://github.com/swaywm/sway/blob/master/swaybar/status_line.c"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_sway_main,node_server_init,node_detect_proprietary,node_server_run,node_handlers_table,node_find_handler,node_read_config,node_ipc_event_window toneBlue
+class node_node_set_dirty,node_container_build_representation,node_container_split,node_container_squash,node_workspace_update_representation,node_i3bar_handle_readable,node_status_handle_readable toneAmber
+class node_transaction_commit_dirty,node_transaction_commit,node_should_configure,node_handle_timeout,node_transaction_progress,node_transaction_apply,node_view_configure toneMint
+class node_apply_horiz_layout,node_apply_vert_layout,node_arrange_root toneRose
+class node_seat_set_focus,node_seatop_begin_default,node_seatop_end,node_handle_key_event,node_handle_new_input toneIndigo
+class node_arrange_layers,node_handle_layer_shell_surface toneTeal
